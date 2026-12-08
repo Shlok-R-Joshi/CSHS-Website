@@ -49,12 +49,6 @@ document.getElementById('menu-toggle').addEventListener('click', () => {
 
 // NAVBAR
 
-  const toggle = document.querySelector('.menu-toggle');
-  const nav = document.querySelector('.nav');
-  
-  toggle.addEventListener('click', () => {
-    nav.classList.toggle('show');
-  });
   
 
 // NAVBAR
@@ -67,7 +61,7 @@ document.getElementById('menu-toggle').addEventListener('click', () => {
 
 
   const scrollArrow = document.getElementById('scroll-arrow');
-const heroSection = document.getElementById('hero');
+const heroSection = document.querySelector('.hero');
 
 scrollArrow.addEventListener('click', () => {
   window.scrollBy({
@@ -85,7 +79,7 @@ const observer = new IntersectionObserver(entries => {
   threshold: 0.1
 });
 
-observer.observe(heroSection);
+if (heroSection) observer.observe(heroSection);
 
 
 

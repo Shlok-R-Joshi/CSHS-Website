@@ -57,7 +57,11 @@ test('loopback preview uses actual pages, bridge, isolated config and local exte
   for (const view of ['schoology', 'constructor', '__proto__', 'toString']) {
     assert.equal((await fetch(origin + '/mock-app?view=' + view)).status, 404);
   }
-  for (const route of ['/__mock/inbox', '/__mock/storage', '/__mock/calendar', '/html/csw-feedback.html', '/html/tutoring.html']) assert.equal((await fetch(origin + route)).status, 200);
+  for (const route of ['/', '/__mock/inbox', '/__mock/storage', '/__mock/calendar', '/html/csw-feedback.html', '/html/tutoring.html', '/presentations/2026-september/viewer.html', '/presentations/2026-september/slide-01.png']) assert.equal((await fetch(origin + route)).status, 200);
+  const deck = await fetch(origin + '/presentations/2026-september/2026-CSHS-September-Meeting.pptx');
+  assert.equal(deck.status, 200);
+  assert.equal(deck.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+  assert.match(dashboard, /href="\/">Full CSHS website/);
 });
 
 test('HTTP RPC denies private helpers, maintenance, arbitrary globals and cross-origin requests', async t => {
