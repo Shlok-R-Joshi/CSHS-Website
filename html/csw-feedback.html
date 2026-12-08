@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Presenter feedback | CSHS</title>
+  <link rel="stylesheet" href="../css/index.css?v=20261012" />
+  <link rel="stylesheet" href="../css/booking-embed.css?v=20261208" />
+  <link rel="icon" href="../images/CSHSlogo.png" />
+  <script defer src="../js/csw-booking-config.js?v=20261208"></script>
+  <script defer src="../js/csw-pages.js?v=20261208"></script>
+</head>
+<body>
+  <header class="header">
+    <div class="logo"><img src="../images/CSHSlogo.png" alt="CSHS" /></div>
+    <button class="menu-toggle" id="menu-toggle" aria-label="Toggle navigation"><span class="bar"></span><span class="bar"></span><span class="bar"></span></button>
+    <nav class="nav" id="nav-menu"><ul>
+      <li><a href="../index.html">Home</a></li><li><a href="about.html">About Us</a></li>
+      <li><a href="calendar.html">Calendar</a></li><li><a href="points.html">View Points</a></li>
+      <li><a href="previous.html">Previous Meetings</a></li><li><a href="CSW.html">CS Wednesdays</a></li>
+      <li><a href="tutoring.html">CS Tutoring</a></li><li><a href="media.html">Media</a></li>
+    </ul></nav>
+  </header>
+  <main style="padding:130px 20px 40px;max-width:1100px;margin:auto">
+    <a class="csw-back" href="CSW.html">← CS Wednesdays</a>
+    <h1>How did your presentation go?</h1>
+    <p>Each presenter should share their own reflection. Your group only needs to upload one final set of slides.</p>
+    <p class="signup-help">Use the school email listed on your presentation signup. Your answers stay private; slides appear in the archive only after Shlok reviews and publishes them.</p>
+    <section class="csw-app" data-csw-view="feedback" aria-label="CS Wednesday presenter feedback">
+      <p data-csw-status role="status">The presenter form is being prepared. Contact <a href="mailto:hcps-joshisr1@henricostudents.org">Shlok</a> if you need to submit slides now.</p>
+      <iframe title="CS Wednesday presenter reflection and slide upload" data-csw-frame hidden></iframe>
+      <p><a data-csw-open hidden target="_blank" rel="noopener">Open presenter form in a new tab</a></p>
+    </section>
+  </main>
+  <script>document.getElementById('menu-toggle').onclick=()=>document.getElementById('nav-menu').classList.toggle('show');</script>
+</body>
+</html>

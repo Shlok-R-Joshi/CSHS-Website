@@ -1,9 +1,11 @@
 /** CS Wednesdays: deploy as calendar owner; private helpers end in _. */
 function doGet(e) {
   var view = e && e.parameter && e.parameter.view;
-  var calendarView = view === 'calendar';
-  return HtmlService.createHtmlOutputFromFile(view === 'tutoring' ? 'TutoringPage' : calendarView ? 'Calendar' : 'Widget')
-    .setTitle(view === 'tutoring' ? 'CS Tutoring' : calendarView ? 'CSHS Calendar' : 'CS Wednesdays')
+  var pages = { tutoring: 'TutoringPage', calendar: 'Calendar', feedback: 'FeedbackPage', archive: 'Archive', reminder: 'SchoologyReminder' };
+  var titles = { tutoring: 'CS Tutoring', calendar: 'CSHS Calendar', feedback: 'CS Wednesday reflection', archive: 'CS Wednesday presentations', reminder: 'CS Wednesday reminder' };
+  if (!Object.prototype.hasOwnProperty.call(pages, view)) view = '';
+  return HtmlService.createHtmlOutputFromFile(pages[view] || 'Widget')
+    .setTitle(titles[view] || 'CS Wednesdays')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
@@ -483,13 +485,46 @@ function clean_(value, label, max, multiline) {
     throw new Error('Enter a valid ' + label + ' (up to ' + max + ' characters).');
   return s;
 }
+// Older bookings only have one contact email. Do not invent addresses for their other names.
+function presenters_(r) {
+  if (!r) return [];
+  return Array.isArray(r.presenters) && r.presenters.length
+    ? r.presenters.map(function (person) { return { name: person.name, email: person.email }; })
+    : [{ name: r.name, email: r.email }];
+}
+function presenterEmails_(r) {
+  return presenters_(r).map(function (person) { return person.email; }).filter(function (email, i, all) {
+    return email && all.indexOf(email) === i;
+  });
+}
+function isPresenter_(r, email) {
+  return presenterEmails_(r).indexOf(email) >= 0;
+}
+function validatePresenters_(input, submitter) {
+  // Keep single-presenter clients working during the website/backend deployment transition.
+  var people = input.presenters === undefined
+    ? [{ name: input.name, email: submitter }]
+    : input.presenters;
+  if (!Array.isArray(people) || people.length < 1 || people.length > 3)
+    throw new Error('Add one to three presenters, with a name and school email for each.');
+  var seen = {};
+  people = people.map(function (person) {
+    var email = email_(person && person.email);
+    if (seen[email]) throw new Error('Each presenter must have a different school email.');
+    seen[email] = true;
+    return { name: clean_(person && person.name, 'presenter name', 100), email: email };
+  });
+  if (!seen[submitter]) throw new Error('Include the verified submitter as one of the presenters.');
+  return people;
+}
 function bookSlot(input) {
   input = input || {};
   var email = identity_(input.token),
     c = config_();
   var date = String(input.date || '');
   if (dates_().indexOf(date) < 0) throw new Error('Choose a Wednesday in the current school year.');
-  var name = clean_(input.name, 'name or group', 100),
+  var people = validatePresenters_(input, email);
+  var name = people.map(function (person) { return person.name; }).join(', '),
     topic = clean_(input.topic, 'topic', 120);
   var details = clean_(input.details, 'meeting outline/plan', 600, true);
   var activity = clean_(input.activity, 'activity plan', 600, true);
@@ -518,11 +553,13 @@ function bookSlot(input) {
     }
     if (slot_(date, c, calendar, Date.now()).status !== 'available')
       throw new Error('That date is no longer available. Choose another Wednesday.');
-    var active = dates_().filter(function (d) {
-      var r = record_(d);
-      return holdsSlot_(r) && r.email === email && at_(d, c.start) > new Date();
+    var atLimit = people.some(function (person) {
+      return dates_().filter(function (d) {
+        var r = record_(d);
+        return holdsSlot_(r) && isPresenter_(r, person.email) && at_(d, c.start) > new Date();
+      }).length >= 2;
     });
-    if (active.length >= 2)
+    if (atLimit)
       throw new Error(
         'You can hold two upcoming sessions. Email ' +
           organizerEmail_() +
@@ -533,6 +570,7 @@ function bookSlot(input) {
       date: date,
       email: email,
       name: name,
+      presenters: people,
       topic: topic,
       activity: activity,
       details: details,
@@ -580,7 +618,7 @@ function organizerApproveBooking(token, id) {
       throw new Error('This date is unavailable. Resolve the calendar conflict before approving.');
     if (typeof tutoringRecords_ === 'function' && tutoringRecords_().some(function (session) {
       return session.kind === 'request' && session.status === 'approved' &&
-        [session.email, session.tutorEmail].indexOf(r.email) >= 0 &&
+        presenterEmails_(r).some(function (email) { return [session.email, session.tutorEmail].indexOf(email) >= 0; }) &&
         at_(session.date, session.start) < at_(r.date, c.end) &&
         at_(session.date, session.end) > at_(r.date, c.start);
     })) throw new Error('This presenter already has a tutoring session at this time.');
@@ -610,13 +648,14 @@ function myBookings(token) {
   return dates_()
     .map(record_)
     .filter(function (r) {
-      return holdsSlot_(r) && r.email === email && at_(r.date, c.start) > new Date();
+      return holdsSlot_(r) && isPresenter_(r, email) && at_(r.date, c.start) > new Date();
     })
     .map(function (r) {
       return {
         id: r.id,
         date: r.date,
         name: r.name,
+        presenters: presenters_(r),
         topic: r.topic,
         activity: r.activity || '',
         details: r.details,
@@ -637,8 +676,7 @@ function editBookingAs_(input, organizer) {
   input = input || {};
   var email = organizerIdentity_(input.token),
     c = config_();
-  var name = clean_(input.name, 'name or group', 100),
-    topic = clean_(input.topic, 'topic', 120);
+  var topic = clean_(input.topic, 'topic', 120);
   var details = clean_(input.details, 'meeting outline/plan', 600, true);
   var activity = clean_(input.activity, 'activity plan', 600, true);
   return locked_(function () {
@@ -649,11 +687,29 @@ function editBookingAs_(input, organizer) {
         return r && r.id === input.id && (organizer || r.email === email) && holdsSlot_(r);
       })[0];
     if (!r) throw new Error('Reservation not found for this account.');
+    var people = input.presenters === undefined
+      ? (presenters_(r).length > 1 ? presenters_(r) : validatePresenters_(input, r.email))
+      : validatePresenters_(input, r.email);
+    var name = people.map(function (person) { return person.name; }).join(', ');
     if (!organizer && at_(r.date, c.start) <= new Date())
       throw new Error('Contact an officer to change a past session.');
-    if (r.name === name && r.topic === topic && r.activity === activity && r.details === details)
+    var changedPeople = JSON.stringify(presenters_(r)) !== JSON.stringify(people);
+    if (changedPeople && at_(r.date, c.start) > new Date() && people.some(function (person) {
+      return dates_().map(record_).filter(function (other) {
+        return other && other.id !== r.id && holdsSlot_(other) && isPresenter_(other, person.email) &&
+          at_(other.date, c.start) > new Date();
+      }).length >= 2;
+    })) throw new Error('Each presenter can hold two upcoming sessions. Resolve their other bookings first.');
+    if (changedPeople && r.status === 'booked' && typeof tutoringRecords_ === 'function' && tutoringRecords_().some(function (session) {
+      return session.kind === 'request' && session.status === 'approved' &&
+        people.some(function (person) { return [session.email, session.tutorEmail].indexOf(person.email) >= 0; }) &&
+        at_(session.date, session.start) < at_(r.date, c.end) &&
+        at_(session.date, session.end) > at_(r.date, c.start);
+    })) throw new Error('A presenter already has a tutoring session at this time.');
+    if (r.name === name && !changedPeople && r.topic === topic && r.activity === activity && r.details === details)
       return { id: r.id, date: r.date, status: r.status, invited: inviteSafe_(r, c) };
     r.name = name;
+    r.presenters = people;
     r.topic = topic;
     r.activity = activity;
     r.details = details;
@@ -661,8 +717,10 @@ function editBookingAs_(input, organizer) {
     r.updatedBy = email;
     r.revision = (r.revision || 1) + 1;
     queueOrganizerNotice_(r, 'Signup updated', c);
+    if (changedPeople && r.status === 'booked') queueConfirmation_(r);
     save_(r);
     deliverOrganizerNotices_(c);
+    if (changedPeople && r.status === 'booked') deliverConfirmations_(c);
     return { id: r.id, date: r.date, status: r.status, invited: inviteSafe_(r, c) };
   });
 }
@@ -730,6 +788,7 @@ function organizerBookings(token) {
         date: r.date,
         email: r.email,
         name: r.name,
+        presenters: presenters_(r),
         topic: r.topic,
         activity: r.activity || '',
         details: r.details,

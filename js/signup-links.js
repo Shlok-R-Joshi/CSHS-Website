@@ -1,6 +1,8 @@
 (() => {
   const config = window.CSW_BOOKING || {};
-  if (!/^https:\/\/script\.google\.com\/(?:a\/macros\/henricostudents\.org\/s|macros\/s)\/[\w-]+\/exec$/.test(config.webAppUrl)) return;
+  const live = /^https:\/\/script\.google\.com\/(?:a\/macros\/henricostudents\.org\/s|macros\/s)\/[\w-]+\/exec$/.test(config.webAppUrl);
+  const mock = config.mockMode === true && ['localhost', '127.0.0.1'].includes(location.hostname) && config.webAppUrl === location.origin + '/mock-app';
+  if (!live && !mock) return;
 
   const signup = document.getElementById('csw-open-form');
   if (signup) {

@@ -11,6 +11,7 @@
     <script defer src="../js/CSW.js"></script>
     <script defer src="../js/csw-booking-config.js?v=20261012"></script>
     <script defer src="../js/signup-links.js?v=20261012"></script>
+    <script defer src="../js/csw-pages.js?v=20261208"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="icon" type="image/x-icon" href="/images/../images/CSHSlogo.png" />
@@ -26,7 +27,7 @@
       <div class="logo">
         <img src="../images/CSHSlogo.png" alt="Logo" />
       </div>
-      <button class="menu-toggle" id="menu-toggle">
+      <button class="menu-toggle" id="menu-toggle" aria-label="Toggle navigation">
         <span class="bar"></span>
         <span class="bar"></span>
         <span class="bar"></span>
@@ -66,6 +67,7 @@
         <div class="signup-actions">
           <a class="signup-button" id="csw-open-form" href="https://script.google.com/a/macros/henricostudents.org/s/AKfycbwYgVT2pCErlo0RmtQFG-ZAAOkMT2StPRUWQQPBRdzZ71bXyG7IqYL7NGSJl91qoogOgw/exec">Reserve a CS Wednesday</a>
           <a href="calendar.html">View calendar</a>
+          <a href="csw-feedback.html">Presented recently? Share feedback and slides</a>
         </div>
       </div>
     </section>
@@ -73,7 +75,14 @@
       <div class="cs-wednesday-container">
         <div class="gallery-section">
           <h2>Previous CS Wednesdays</h2>
+          <p>View published presentations, or <a href="csw-feedback.html">submit your feedback and slides</a> after presenting.</p>
+          <div class="csw-app" data-csw-view="archive">
+            <p class="signup-help" data-csw-status role="status">The presentation archive is being prepared. Previous slides are available below.</p>
+            <iframe title="Published CS Wednesday presentations and owner review" data-csw-frame hidden loading="lazy"></iframe>
+            <p><a data-csw-open hidden target="_blank" rel="noopener">Open presentation archive in a new tab</a></p>
+          </div>
           <br />
+          <h3>Earlier presentations</h3>
           <div class="gallery-grid">
             <div class="gallery-item">
               <iframe
@@ -97,10 +106,8 @@
 
     <footer>
       <div class="socials">
-        <span>Follow Us</span>
-        <a href="#">Nothing</a>
-        <a href="#">Here</a>
-        <a href="#">Rn</a>
+        <span>CS Wednesday questions?</span>
+        <a href="mailto:hcps-joshisr1@henricostudents.org">Contact Shlok</a>
       </div>
     </footer>
   </body>

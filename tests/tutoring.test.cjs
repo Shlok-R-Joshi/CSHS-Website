@@ -468,3 +468,94 @@ test("maximum-length plans fit a Script Property even with all notifications que
   h.c.runTutoringReminders_();
   assert(Buffer.byteLength(h.props.get("tutoring:" + r.id), "utf8") < 9000);
 });
+
+test("unsupported courses cannot create unmatchable student requests or tutor registrations", () => {
+  const h = setup(), before = h.mail.length;
+  assert.throws(() => h.c.tutoringSubmit({ ...h.request(), course: "Quantum Basketweaving" }), /listed courses/);
+  assert.throws(() => h.c.tutoringSubmit({ ...h.registration(), courses: ["Quantum Basketweaving"] }), /listed courses/);
+  assert.equal(h.c.tutoringRecords_().length, 0);
+  assert.equal(h.mail.length, before);
+});
+
+test("approval retries cannot silently replace a different tutor, time or room", () => {
+  const h = setup(), p = h.pair();
+  h.c.tutoringApprove(p);
+  const saved = h.props.get("tutoring:" + p.id), before = h.mail.length;
+  for (const update of [{ start: "12:00" }, { room: "SC4" }, { date: "2026-10-08" }, { tutorId: "different-tutor" }])
+    assert.throws(() => h.c.tutoringApprove({ ...p, ...update }), /different details/);
+  assert.equal(h.props.get("tutoring:" + p.id), saved);
+  assert.equal(h.mail.length, before);
+  assert.equal(h.c.tutoringApprove(p).invitation, "sent");
+});
+
+test("partial attendance records actual minutes once and never awards the scheduled duration", () => {
+  const h = setup(), p = h.pair();
+  h.c.tutoringApprove(p);
+  h.setTime("2026-10-07T16:25:00Z");
+  const token = h.owner();
+  h.c.tutoringClose(token, p.id, "complete", { minutes: 20 });
+  const r = h.c.tutoringRead_(p.id), before = h.mail.length;
+  assert.equal(r.actualMinutes, 20);
+  assert.equal(r.scheduledMinutes, 30);
+  assert.equal(r.hours, 20 / 60);
+  assert.equal(r.completedBy, h.c.organizerEmail_());
+  assert.equal(r.completedAt, "2026-10-07T16:25:00.000Z");
+  h.c.tutoringClose(token, p.id, "complete", { minutes: 20 });
+  assert.equal(h.mail.length, before);
+});
+
+test("attendance rejects missing time, excess time, fractions and premature reports without mutations", () => {
+  const h = setup(), p = h.pair();
+  h.c.tutoringApprove(p);
+  assert.throws(() => h.c.tutoringClose(h.owner(), p.id, "not-attended"), /after/);
+  h.setTime("2026-10-07T16:25:00Z");
+  const token = h.owner(), saved = h.props.get("tutoring:" + p.id), before = h.mail.length;
+  for (const minutes of [0, -1, 31, 1.5, "", "not a number"])
+    assert.throws(() => h.c.tutoringClose(token, p.id, "complete", { minutes }), /minutes actually/);
+  assert.equal(h.props.get("tutoring:" + p.id), saved);
+  assert.equal(h.mail.length, before);
+});
+
+test("not-attended sessions close without service credit or cancellation emails and stop reminders", () => {
+  const h = setup(), p = h.pair();
+  h.c.tutoringApprove(p);
+  h.setTime("2026-10-07T16:25:00Z");
+  const token = h.owner(), before = h.mail.length;
+  h.c.tutoringClose(token, p.id, "not-attended");
+  h.c.tutoringClose(token, p.id, "not-attended");
+  const r = h.c.tutoringRead_(p.id);
+  assert.equal(r.status, "not-attended");
+  assert.equal(r.actualMinutes, 0);
+  assert.equal(r.hours, 0);
+  assert.equal(h.mail.length - before, 1); // One organizer attendance notice.
+  assert.equal(h.mail.at(-1)[0].to, h.c.organizerEmail_());
+  h.c.runTutoringReminders_();
+  assert.equal(h.mail.length - before, 1);
+});
+
+test("students and read-only officers cannot record attendance or missed sessions", () => {
+  const h = setup(), p = h.pair();
+  h.c.tutoringApprove(p);
+  h.setTime("2026-10-07T16:25:00Z");
+  const student = h.login("student@henricostudents.org");
+  for (const role of [null, "viewer"]) {
+    if (role) h.props.set("dashboard-access:student@henricostudents.org", JSON.stringify({ role }));
+    for (const action of ["complete", "not-attended"])
+      assert.throws(() => h.c.tutoringClose(student, p.id, action, { minutes: 20 }), /permission/);
+  }
+  assert.equal(h.c.tutoringRead_(p.id).status, "approved");
+});
+
+test("a co-presenter cannot be double-booked for tutoring during the CS Wednesday session", () => {
+  const h = setup(), p = h.pair(), primary = h.login("presenter@henricostudents.org");
+  const b = h.c.bookSlot({
+    ...h.input(primary, "2026-10-07"),
+    presenters: [
+      { name: "Primary Presenter", email: "presenter@henricostudents.org" },
+      { name: "Tutor One", email: "tutor@henricostudents.org" },
+    ],
+  });
+  h.c.organizerApproveBooking(h.owner(), b.id);
+  assert.throws(() => h.c.tutoringApprove(p), /already has a session/);
+  assert.equal(h.c.tutoringRead_(p.id).status, "pending");
+});

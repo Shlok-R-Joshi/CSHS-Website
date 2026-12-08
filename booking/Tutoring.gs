@@ -53,7 +53,10 @@ function tutoringAvailability_(values) {
   });
 }
 function tutoringCourse_(value) {
-  return clean_(value, "course", 80);
+  var course = clean_(value, "course", 80);
+  if (TUTORING_COURSES.indexOf(course) < 0)
+    throw new Error("Choose one of the listed courses. Email the organizer for other subjects.");
+  return course;
 }
 function tutoringDay_(date) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || "")))
@@ -217,6 +220,12 @@ function tutoringDashboard(token) {
     role: role,
     email: email,
     courses: TUTORING_COURSES,
+    schoolYear: {
+      firstDay: CSW_SCHEDULE.firstDay,
+      lastDay: CSW_SCHEDULE.lastDay,
+      closedDates: Object.keys(CSW_SCHEDULE.closed),
+    },
+    now: new Date().toISOString(),
     records: tutoringRecords_()
       .filter(function (r) {
         return role || r.email === email || r.tutorEmail === email;
@@ -241,7 +250,14 @@ function tutoringApprove(input) {
     var r = tutoringRead_(input.id),
       tutor = tutoringRead_(input.tutorId);
     if (!r || r.kind !== "request") throw new Error("Request not found.");
-    if (r.status === "approved") return { status: r.status }; // Safe retry after a lost response.
+    if (r.status === "approved") {
+      // Only an identical approval is a retry; changed details must not appear to have saved.
+      if (r.tutorId !== input.tutorId || r.date !== input.date ||
+          String(r.period) !== String(input.period) || r.start !== input.start ||
+          r.end !== input.end || r.room !== String(input.room || "").trim())
+        throw new Error("This session is already approved with different details. Refresh the dashboard; cancel it before arranging a replacement.");
+      return { status: r.status, invitation: r.inviteStatus };
+    }
     if (r.status !== "pending")
       throw new Error("This request is no longer pending.");
     if (
@@ -298,7 +314,9 @@ function tutoringApprove(input) {
         return (
           b &&
           b.status === "booked" &&
-          [r.email, tutor.email].indexOf(b.email) >= 0 &&
+          (typeof presenterEmails_ === "function" ? presenterEmails_(b) : [b.email]).some(function (email) {
+            return email === r.email || email === tutor.email;
+          }) &&
           at_(date, c.start) < end &&
           at_(date, c.end) > start
         );
@@ -359,16 +377,18 @@ function tutoringDetails_(r) {
     r.details
   );
 }
-function tutoringClose(token, id, action) {
+function tutoringClose(token, id, action, attendance) {
   return locked_(function () {
     dashboardIdentity_(token, true);
     var r = tutoringRead_(id);
     if (!r) throw new Error("Record not found.");
-    if (["cancel", "complete", "deactivate"].indexOf(action) < 0)
+    if (["cancel", "complete", "deactivate", "not-attended"].indexOf(action) < 0)
       throw new Error("Unknown action.");
     var target =
       action === "complete"
         ? "completed"
+        : action === "not-attended"
+          ? "not-attended"
         : action === "deactivate"
           ? "inactive"
           : "cancelled";
@@ -380,22 +400,34 @@ function tutoringClose(token, id, action) {
     )
       throw new Error("This action is not available.");
     if (
-      action === "complete" &&
+      (action === "complete" || action === "not-attended") &&
       (r.status !== "approved" || at_(r.date, r.end) > new Date())
     )
       throw new Error("Only mark attendance after the approved session ends.");
+    var scheduledMinutes, actualMinutes;
+    if (action === "complete" || action === "not-attended") {
+      scheduledMinutes = (at_(r.date, r.end) - at_(r.date, r.start)) / 60000;
+      actualMinutes = action === "not-attended" ? 0
+        : attendance && attendance.minutes !== undefined ? Number(attendance.minutes) : scheduledMinutes;
+      if (!isFinite(actualMinutes) || actualMinutes % 1 !== 0 ||
+          (action === "complete" && actualMinutes < 1) || actualMinutes > scheduledMinutes)
+        throw new Error("Enter the minutes actually tutored, from 1 to " + scheduledMinutes + ". Use Not attended for a missed session.");
+    }
     r.status = target;
     r.revision++;
-    if (target === "completed") {
-      r.hours = (at_(r.date, r.end) - at_(r.date, r.start)) / 3600000;
+    if (target === "completed" || target === "not-attended") {
+      r.scheduledMinutes = scheduledMinutes;
+      r.actualMinutes = actualMinutes;
+      r.hours = actualMinutes / 60;
       r.completedBy = identity_(token); // Attendance record only; points are not submitted automatically.
+      r.completedAt = new Date().toISOString();
     }
     if (target === "cancelled" && r.calendarId) r.inviteStatus = "pending";
     Object.keys(r.mail || {}).forEach(function (key) {
       if (r.mail[key].status === "pending" && !key.startsWith("organizer-"))
         r.mail[key].status = "skipped";
     });
-    if (target !== "completed") {
+    if (target !== "completed" && target !== "not-attended") {
       tutoringQueue_(
         r,
         "closed-student",

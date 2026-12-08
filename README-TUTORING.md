@@ -1,5 +1,17 @@
 # CS tutoring
 
+## Current review branch
+
+The first iteration builds on the deployed backend below but has **not** updated the live Apps Script or website. It adds clearer next steps, matching guidance, supported-course validation, checks for every CS Wednesday co-presenter, and partial/missed-session attendance. See [README-FIRST-ITERATION.md](README-FIRST-ITERATION.md) for the isolated mock preview and rollout steps.
+
+Students request help; the owner matches a qualified tutor and confirms the school day, time and room. Both participants are notified only after approval. The dashboard shows when a request is waiting for a match or a calendar invitation is still pending. Courses not supported by tutor registration are directed to the organizer instead of producing unmatchable requests.
+
+After a session ends, managers/owner can record actual minutes (up to the scheduled duration) or **Not attended**. Missed sessions receive zero hours; repeated attendance actions cannot award hours twice. Recorded hours do not automatically submit points to the existing points system.
+
+`tutoringDashboard` includes `now` and `schoolYear` for date bounds and attendance controls. `tutoringClose(token, id, 'complete', {minutes})` records actual time; `'not-attended'` records a missed session. Stored attendance includes actual/scheduled minutes, hours, completion time and actor.
+
+## Previously deployed version
+
 School-owned backend deployed as version 31 on October 12, 2026. `tutoringEnabled` is true. The combined `codex/cshs-complete-update` branch includes tutoring, separate-tab signup, team photos, and the points portal link. This branch is for review in the personal fork; publishing to the CIT website is a separate step.
 
 ## What it does

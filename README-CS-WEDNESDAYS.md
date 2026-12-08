@@ -1,10 +1,10 @@
 # CS Wednesdays
 
-CS Wednesday signups and the CSHS calendar use a school-owned Google Apps Script backend. The website itself is plain HTML, CSS and JavaScript.
+CS Wednesday signups and the CSHS calendar use a school-owned Google Apps Script backend. The website itself is plain HTML, CSS and JavaScript. The current branch adds presenter reflections, slide review/publication and a Schoology reminder draft; see [the first-iteration guide](README-FIRST-ITERATION.md) for mock testing and deployment order. These additions have not been deployed.
 
 ## Signup and approval
 
-1. A student chooses an available Wednesday, verifies their HCPS email and submits their presenters, topic, activity and outline.
+1. A student chooses an available Wednesday, verifies their HCPS email and enters a name and school email for every presenter (up to three), plus the topic, activity and outline.
 2. The request holds the date. The student receives a submission receipt and the organizer receives a request email.
 3. The owner approves or declines the request in the dashboard. Approval sends the student an approval email and a private Google Calendar invitation.
 4. Approved presentations receive reminders the day before and about an hour before lunch. Approval must happen before the reminder window.
@@ -13,7 +13,7 @@ CS Wednesdays run **11:55 AM–12:25 PM Eastern in SC2**. One presenting group c
 
 Students contact **hcps-joshisr1@henricostudents.org** for changes or cancellation. They cannot edit or cancel online. Declining a pending request frees the date but does not send a rejection email. Cancelling an approved presentation also cancels its invitation.
 
-Emails and invitations go to the verified submitter only; the form does not collect separate email addresses for other presenters. Approved presenter names and topics appear on the calendar. Email addresses, activity plans and outlines remain private.
+Approval emails, invitations and reminders go to every listed presenter. The submission receipt goes to the verified submitter. Co-presenters can view their own reservation after verifying their own email. Approved presenter names and topics appear on the calendar; emails, activity plans and outlines remain private. Existing bookings retain their one known contact until the organizer adds the missing co-presenter addresses; no addresses are guessed.
 
 ## Dashboard and calendar
 
@@ -57,7 +57,7 @@ Script Properties store `CALENDAR_ID`, `INVITE_CALENDAR_ID`, `LUNCH_START`, `LUN
 
 The deployed project combines the `.gs` files into Code.gs; update the corresponding functions there, or keep each file separate in a new project without duplicating functions. Add Widget.html and Calendar.html as HTML files. After changes, save and update the existing web-app deployment to a new version. Its `/exec` URL belongs in `js/csw-booking-config.js`.
 
-Set time-driven triggers for `runCalendarSync` hourly and `runEmailReminders` every 15 minutes, without duplicating existing triggers. Calendar sync only updates events with its `[CSW-SLOT:YYYY-MM-DD]` marker. Cancel reservations through the dashboard rather than deleting calendar events directly.
+Keep the existing time-driven triggers for `runCalendarSync` hourly and `runEmailReminders` every 15 minutes, without duplicating them. The latter now attempts the CS Wednesday, tutoring and post-session feedback workers independently. Feedback sends only after its separate activation and at/after 1 PM Eastern on the presentation date. Calendar sync only updates events with its `[CSW-SLOT:YYYY-MM-DD]` marker. Cancel reservations through the dashboard rather than deleting calendar events directly.
 
 Publishing website files does not update Apps Script, and updating Apps Script does not publish the CIT website.
 

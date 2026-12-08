@@ -560,6 +560,60 @@ const reservation = {
   notification: 'sent'
 };
 
+test('signup collects every presenter email and preserves fields when adding or removing people', async () => {
+  const h = app({ bookSlot: [{ status: 'pending', date: '2026-09-30', submission: 'sent' }] }, { date: '2026-09-30' });
+  await pause();
+  h.get('name').value = 'First Presenter';
+  h.get('email').value = 'first@henricostudents.org';
+  await h.click('verify');
+  await h.click('add-presenter');
+  const fill = (id, value) => {
+    const input = descendants(h.get('co-presenters')).find((el) => el.id === id);
+    input.value = value;
+    input.fire('input');
+  };
+  fill('presenter-name-0', 'Second Presenter');
+  fill('presenter-email-0', ' SECOND@henricostudents.org ');
+  await h.click('add-presenter');
+  assert.equal(h.get('add-presenter').disabled, true);
+  assert.equal(h.get('co-presenters').children.length, 2);
+  rowButton(h, 'co-presenters', 'Remove presenter 3').fire('click');
+  assert.equal(h.get('co-presenters').children.length, 1);
+  assert.equal(descendants(h.get('co-presenters')).find((el) => el.id === 'presenter-name-0').value, 'Second Presenter');
+  await h.submit('signup');
+  const input = h.calls.find((call) => call.name === 'bookSlot').args[0];
+  assert.deepEqual(JSON.parse(JSON.stringify(input.presenters)), [
+    { name: 'First Presenter', email: 'first@henricostudents.org' },
+    { name: 'Second Presenter', email: 'second@henricostudents.org' }
+  ]);
+});
+
+test('organizer group editor keeps the verified submitter and sends all edited presenter details', async () => {
+  const group = { ...reservation, name: 'First, Second', presenters: [
+    { name: 'Second Presenter', email: 'second@henricostudents.org' },
+    { name: 'First Presenter', email: reservation.email }
+  ] };
+  const h = app({
+    verifyCode: [{ token: 'owner', organizer: true }],
+    organizerBookings: [[group], [group]],
+    organizerEditBooking: [{ invited: true }]
+  });
+  await pause();
+  await h.click('verify');
+  rowButton(h, 'organizer-bookings', 'Edit').fire('click');
+  assert.equal(h.get('edit-name').value, 'First Presenter');
+  assert.equal(h.get('edit-email').value, reservation.email);
+  const email = descendants(h.get('edit-co-presenters')).find((el) => el.id === 'edit-presenter-email-0');
+  email.value = 'corrected@henricostudents.org';
+  email.fire('input');
+  await h.submit('edit-form');
+  const input = h.calls.find((call) => call.name === 'organizerEditBooking').args[0];
+  assert.deepEqual(JSON.parse(JSON.stringify(input.presenters)), [
+    { name: 'First Presenter', email: reservation.email },
+    { name: 'Second Presenter', email: 'corrected@henricostudents.org' }
+  ]);
+});
+
 test('cancellation requires explicit confirmation and shows durable feedback beside the list', async () => {
   const h = app({
     verifyCode: [{ token: 'owner', organizer: true }],

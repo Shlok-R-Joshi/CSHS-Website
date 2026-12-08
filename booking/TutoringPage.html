@@ -236,6 +236,11 @@
         Get help from a student who has taken your course, or volunteer as a
         tutor.
       </p>
+      <ol class="muted" aria-label="How tutoring works">
+        <li>Verify your school email and choose Get help or Become a tutor.</li>
+        <li>Tell us your course and availability. Shlok matches students and tutors.</li>
+        <li>Wait for an approval email with the time and room before attending.</li>
+      </ol>
       <div id="message" role="status" aria-live="polite"></div>
       <section id="verification">
         <h2>Verify your school email</h2>
@@ -283,7 +288,8 @@
         <section id="help" class="page">
           <h2>Request tutoring</h2>
           <p class="muted">
-            We’ll email you when your request is matched and approved.
+            Request a session below. Your preferred date is not a reservation;
+            we’ll email both people after a tutor is matched and the session is approved.
           </p>
           <form id="help-form">
             <label
@@ -296,9 +302,7 @@
             <label
               >Course<select name="course" class="course" required></select
             ></label>
-            <label class="other-course" hidden
-              >Other course name<input name="other" maxlength="80"
-            /></label>
+            <p class="muted">Need a course not listed? <a href="mailto:hcps-joshisr1@henricostudents.org">Email Shlok</a> before requesting a session.</p>
             <label
               >What do you need help with?<textarea
                 name="details"
@@ -311,7 +315,7 @@
               >Preferred date<input name="date" type="date" required
             /></label>
             <fieldset>
-              <legend>When are you available?</legend>
+              <legend>When are you available? Choose every time that works.</legend>
               <div class="availability" id="student-times"></div>
             </fieldset>
             <p class="muted">
@@ -326,7 +330,7 @@
           <h2>Become a tutor</h2>
           <p class="muted">
             Earn 1 service point per hour. Matches depend on how many students
-            need help.
+            need help. Registering does not book a session; wait for an approval email.
           </p>
           <form id="tutor-form">
             <label
@@ -366,6 +370,7 @@
             >Show<select id="filter">
               <option value="pending">Needs a match</option>
               <option value="approved">Approved sessions</option>
+              <option value="attendance">Needs attendance</option>
               <option value="active">Available tutors</option>
               <option value="history">History</option>
               <option value="delivery">Email &amp; invite issues</option>
@@ -564,6 +569,7 @@
                 status: "approved",
                 tutorName: t.name,
                 tutorEmail: t.email,
+                inviteStatus: "sent",
               });
               return r;
             }
@@ -572,8 +578,11 @@
               r.status = {
                 cancel: "cancelled",
                 complete: "completed",
+                "not-attended": "not-attended",
                 deactivate: "inactive",
               }[args[2]];
+              if (args[2] === "complete") r.hours = Number(args[3].minutes) / 60;
+              if (args[2] === "not-attended") r.hours = 0;
               return r;
             }
           }
@@ -626,6 +635,11 @@
             model = await call("tutoringDashboard", token);
             $("admin-tab").hidden = !model.role;
             $("signed-in").textContent = model.email;
+            if (model.schoolYear) {
+              $("help-form").elements.date.min =
+                model.schoolYear.firstDay > schoolToday() ? model.schoolYear.firstDay : schoolToday();
+              $("help-form").elements.date.max = model.schoolYear.lastDay;
+            }
             render();
           }
           async function refreshAfterSubmission(text) {
@@ -655,10 +669,33 @@
             b.onclick = () => action(fn);
             parent.append(b);
           }
+          function statusLabel(r) {
+            return {
+              pending: "Waiting for a match",
+              approved: "Session approved",
+              active: "Available for matches",
+              completed: "Attended",
+              "not-attended": "Not attended",
+              cancelled: "Cancelled",
+              inactive: "Not taking new matches",
+            }[r.status] || r.status;
+          }
+          function schoolToday() {
+            return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" })
+              .format(new Date(model.now || Date.now()));
+          }
+          function sessionEnded(r) {
+            const now = new Date(model.now || Date.now());
+            const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(now);
+            const time = new Intl.DateTimeFormat("en-GB", {
+              timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hour12: false,
+            }).format(now);
+            return r.date && r.end && (r.date < today || (r.date === today && r.end <= time));
+          }
           function card(r, admin) {
             const box = element("article", undefined, "card"),
               heading = element("h3", r.kind === "tutor" ? r.name : r.course);
-            heading.append(element("span", r.status, "badge " + r.status));
+            heading.append(element("span", statusLabel(r), "badge " + r.status));
             box.append(heading);
             box.append(
               element(
@@ -681,11 +718,19 @@
                     r.tutorName,
                 ),
               );
+            if (r.status === "pending")
+              box.append(element("p", "No session is booked yet. We’ll email you after a match is approved.", "muted"));
+            if (r.status === "active")
+              box.append(element("p", "Your registration is available to the organizer. We’ll email you when you are matched to a session.", "muted"));
+            if (r.status === "approved" && r.inviteStatus !== "sent")
+              box.append(element("p", "Approval is saved, but the invitation is not confirmed yet. Check with Shlok before attending.", "muted"));
+            if (r.status === "not-attended")
+              box.append(element("p", "No tutoring time was recorded for this session."));
             if (r.hours)
               box.append(
                 element(
                   "p",
-                  r.hours +
+                  Number(r.hours.toFixed(2)) +
                     " service hours recorded. Submit points through the usual CSHS process.",
                 ),
               );
@@ -724,7 +769,7 @@
                   "Email & invitation status",
                   (r.inviteStatus ? "Calendar: " + r.inviteStatus + "\n" : "") +
                     r.mail.map((m) => m.label + ": " + m.status).join("\n") +
-                    "\n“Unknown” or “sending” needs an inbox check; it is not resent automatically.",
+                    "\n“Unknown” or “sending” needs an inbox check; it is not resent automatically. An expired invitation was not delivered before the session started.",
                 );
               if (r.status === "pending" && model.role === "owner")
                 matchForm(box, r);
@@ -749,20 +794,44 @@
                     },
                     true,
                   );
-                if (r.status === "approved")
-                  makeButton(buttons, "Mark attended", async () => {
+                if (r.status === "approved" && sessionEnded(r)) {
+                  const actualLabel = element("label", "Minutes actually tutored"),
+                    actual = element("input"),
+                    duration = (Number(r.end.slice(0, 2)) * 60 + Number(r.end.slice(3))) -
+                      (Number(r.start.slice(0, 2)) * 60 + Number(r.start.slice(3)));
+                  actual.type = "number";
+                  actual.min = "1";
+                  actual.max = String(duration);
+                  actual.step = "1";
+                  actual.value = String(duration);
+                  actual.required = true;
+                  actualLabel.append(actual);
+                  buttons.append(actualLabel);
+                  makeButton(buttons, "Record attendance", async () => {
+                    const minutes = Number(actual.value);
+                    if (!Number.isInteger(minutes) || minutes < 1 || minutes > duration)
+                      throw new Error("Enter the minutes actually tutored, from 1 to " + duration + ".");
                     if (
                       !(await confirmAction(
-                        "Confirm this session has ended and the tutor attended?",
+                        "Record " + minutes + " minutes of tutoring with both participants?",
                       ))
                     )
                       return;
-                    await call("tutoringClose", token, r.id, "complete");
+                    await call("tutoringClose", token, r.id, "complete", { minutes });
                     await refresh();
                     message(
                       "Attendance recorded. Service points still need to be logged.",
                     );
                   });
+                  makeButton(buttons, "Not attended", async () => {
+                    if (!(await confirmAction("Mark this session as not attended? No service time will be recorded."))) return;
+                    await call("tutoringClose", token, r.id, "not-attended");
+                    await refresh();
+                    message("Session marked not attended. No service hours recorded.");
+                  });
+                } else if (r.status === "approved") {
+                  box.append(element("p", "Attendance can be recorded after this session ends.", "muted"));
+                }
                 if (r.status === "active")
                   makeButton(buttons, "Stop new matches", async () => {
                     if (
@@ -793,7 +862,7 @@
             );
             if (!tutors.length) {
               d.append(
-                element("p", "No available tutor matches this course yet."),
+                element("p", "No active tutor matches this course and availability yet. Keep the request pending and contact the student about other times."),
               );
               parent.append(d);
               return;
@@ -810,16 +879,15 @@
               return e;
             }
             const tutor = field("Tutor", "select", "tutorId");
-            tutors.forEach((t) => option(tutor, t.id, t.name));
+            tutors.forEach((t) => option(tutor, t.id, t.name + " · " + availability(t)));
             const dateInput = field(
               "Session date",
               "date",
               "date",
               r.requestedDate,
             );
-            dateInput.min = new Intl.DateTimeFormat("en-CA", {
-              timeZone: "America/New_York",
-            }).format(new Date());
+            dateInput.min = schoolToday();
+            if (model.schoolYear) dateInput.max = model.schoolYear.lastDay;
             const period = field("Shared availability", "select", "period");
             function updatePeriods() {
               period.replaceChildren();
@@ -859,6 +927,7 @@
               e.preventDefault();
               action(async () => {
                 const data = Object.fromEntries(new FormData(f));
+                if (data.period === "") throw new Error("Choose a date when both people share availability.");
                 await call("tutoringApprove", {
                   ...data,
                   token,
@@ -883,13 +952,16 @@
               $("my-list").append(
                 element("p", "No requests or registrations yet."),
               );
+            mine.sort((a, b) => (b.date || b.requestedDate || b.createdAt || "").localeCompare(a.date || a.requestedDate || a.createdAt || ""));
             mine.forEach((r) => $("my-list").append(card(r, false)));
             const filter = $("filter").value;
             const records = model.records.filter((r) =>
               filter === "history"
-                ? ["cancelled", "completed", "inactive"].includes(r.status)
+                ? ["cancelled", "completed", "not-attended", "inactive"].includes(r.status)
+                : filter === "attendance"
+                  ? r.status === "approved" && sessionEnded(r)
                 : filter === "delivery"
-                  ? r.inviteStatus === "pending" ||
+                  ? ["pending", "expired"].includes(r.inviteStatus) ||
                     r.mail.some((m) =>
                       ["pending", "unknown", "sending"].includes(m.status),
                     )
@@ -900,6 +972,7 @@
               " " +
               (records.length === 1 ? "record" : "records");
             $("admin-list").replaceChildren();
+            records.sort((a, b) => (a.date || a.requestedDate || a.createdAt || "").localeCompare(b.date || b.requestedDate || b.createdAt || ""));
             records.forEach((r) => $("admin-list").append(card(r, true)));
             if (!records.length)
               $("admin-list").append(element("p", "Nothing here right now."));
@@ -910,12 +983,6 @@
           option(select, "", "Select a course");
           select.value = "";
           courses.forEach((c) => option(select, c, c));
-          option(select, "Other", "Other");
-          select.onchange = () => {
-            document.querySelector(".other-course").hidden =
-              select.value !== "Other";
-            $("help-form").elements.other.required = select.value === "Other";
-          };
           courses.forEach((c) => {
             const l = element("label", undefined, "choice"),
               i = element("input");
@@ -959,7 +1026,7 @@
                 throw new Error("Choose your availability.");
               await call("tutoringSubmit", {
                 ...data,
-                course: data.course === "Other" ? data.other : data.course,
+                course: data.course,
                 availability,
                 kind: "request",
                 token,
@@ -967,7 +1034,6 @@
               });
               requestId = crypto.randomUUID();
               e.target.reset();
-              select.onchange();
               await refreshAfterSubmission(
                 "Request submitted. Wait for an approval email before attending.",
               );

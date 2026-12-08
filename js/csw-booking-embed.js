@@ -14,14 +14,15 @@
     /^https:\/\/script\.google\.com\/(?:a\/macros\/henricostudents\.org\/s|macros\/s)\/[\w-]+\/exec$/.test(
       config.webAppUrl
     );
+  const mock = config.mockMode === true && ['localhost', '127.0.0.1'].includes(location.hostname) && config.webAppUrl === location.origin + '/mock-app';
   frame.src =
-    (live
+    (live || mock
       ? config.webAppUrl
       : calendarView
         ? '../booking/Calendar.html'
         : '../booking/Widget.html') + query;
   const fallback = document.getElementById('csw-open-form');
-  fallback.href = live ? config.webAppUrl + (calendarView ? '?view=calendar' : '') : frame.src;
+  fallback.href = live || mock ? config.webAppUrl + (calendarView ? '?view=calendar' : '') : frame.src;
   fallback.textContent = calendarView ? 'Open calendar in a new tab' : 'Open signup in a new tab';
   const notice = document.getElementById('csw-setup-notice');
   let connected = false;
@@ -36,7 +37,7 @@
       }, 10000)
     : null;
   window.addEventListener('message', (event) => {
-    const trustedOrigin = live
+    const trustedOrigin = live && !mock
       ? /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(event.origin)
       : event.origin === location.origin;
     if (!trustedOrigin || !event.data || event.data.embedId !== embedId) return;

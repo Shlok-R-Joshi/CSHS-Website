@@ -57,6 +57,11 @@ function setALunchHours() {
 }
 function runEmailReminders() {
   requireSchoolOwner_();
-  notificationsTick_();
-  runTutoringReminders_();
+  // One failing service must not stop unrelated reminders in this same trigger.
+  var failures = [];
+  [notificationsTick_, runTutoringReminders_, runPresentationFeedback_].forEach(function (worker) {
+    try { worker(); }
+    catch (error) { failures.push(worker.name); console.error('Reminder worker needs review: ' + worker.name); }
+  });
+  if (failures.length) throw new Error('Reminder workers need review: ' + failures.join(', '));
 }

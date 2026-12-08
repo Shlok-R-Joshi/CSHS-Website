@@ -693,8 +693,12 @@
               </div>
             </div>
             <p class="note" id="verification"></p>
-            <label for="name">Name(s) (First and Last)</label>
-            <input id="name" autocomplete="name" placeholder="e.g. John Doe, Jane Doe" maxlength="100" required />
+            <label for="name">Your name (First and Last)</label>
+            <input id="name" autocomplete="name" placeholder="Your first and last name" maxlength="100" required />
+            <p class="note">Your verified school email above is your presenter email.</p>
+            <div id="co-presenters"></div>
+            <button type="button" id="add-presenter">Add another presenter</button>
+            <p class="note">Up to three presenters. Enter each person's name and school email so everyone receives invitations, reminders, and the post-presentation reflection.</p>
             <label for="topic">Presentation Topic</label>
             <input
               id="topic"
@@ -755,8 +759,13 @@
       <form id="edit-form" class="summary" hidden>
         <h3>Organizer: edit reservation</h3>
         <p class="note" id="edit-date"></p>
-        <label for="edit-name">Name(s) (First and Last)</label>
-        <input id="edit-name" placeholder="e.g. John Doe, Jane Doe" maxlength="100" required />
+        <label for="edit-name">Submitting presenter's name</label>
+        <input id="edit-name" maxlength="100" required />
+        <label for="edit-email">Verified submitter's school email</label>
+        <input id="edit-email" type="email" readonly />
+        <p class="note">The verified submitter stays on this booking. Add or correct the other presenters below.</p>
+        <div id="edit-co-presenters"></div>
+        <button type="button" id="edit-add-presenter">Add another presenter</button>
         <label for="edit-topic">Presentation Topic</label>
         <input id="edit-topic" maxlength="120" required />
         <label for="edit-activity">Activity Plan</label>
@@ -919,6 +928,65 @@
         let dashboardRole = '',
           pendingAccess = null;
         let calendarConfig = null;
+        let coPresenters = [], editCoPresenters = [];
+        function renderPresenters(edit) {
+          const prefix = edit ? 'edit-' : '';
+          const people = edit ? editCoPresenters : coPresenters;
+          const container = $(prefix + 'co-presenters');
+          container.replaceChildren();
+          people.forEach((person, index) => {
+            const row = document.createElement('fieldset');
+            const title = document.createElement('legend');
+            title.textContent = 'Presenter ' + (index + 2);
+            const nameLabel = document.createElement('label');
+            const name = document.createElement('input');
+            name.id = prefix + 'presenter-name-' + index;
+            nameLabel.htmlFor = name.id;
+            nameLabel.textContent = 'First and last name';
+            name.required = true;
+            name.maxLength = 100;
+            name.value = person.name || '';
+            name.addEventListener('input', () => { person.name = name.value; });
+            const emailLabel = document.createElement('label');
+            const email = document.createElement('input');
+            email.id = prefix + 'presenter-email-' + index;
+            emailLabel.htmlFor = email.id;
+            emailLabel.textContent = 'School email';
+            email.type = 'email';
+            email.required = true;
+            email.maxLength = 120;
+            email.pattern = '[a-zA-Z0-9._+\\-]+@henricostudents\\.org';
+            email.placeholder = 'name@henricostudents.org';
+            email.value = person.email || '';
+            email.addEventListener('input', () => { person.email = email.value; });
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.textContent = 'Remove presenter ' + (index + 2);
+            remove.addEventListener('click', () => {
+              if (busy) return;
+              people.splice(index, 1);
+              renderPresenters(edit);
+            });
+            row.append(title, nameLabel, name, emailLabel, email, remove);
+            container.append(row);
+          });
+          $(prefix + 'add-presenter').disabled = people.length >= 2 || busy;
+        }
+        function formPresenters(edit) {
+          const prefix = edit ? 'edit-' : '';
+          return [{ name: $(prefix + 'name').value, email: $(prefix + 'email').value }]
+            .concat(edit ? editCoPresenters : coPresenters)
+            .map((person) => ({ name: person.name.trim(), email: person.email.trim().toLowerCase() }));
+        }
+        ['add-presenter', 'edit-add-presenter'].forEach((id) => {
+          $(id).addEventListener('click', () => {
+            const edit = id.startsWith('edit-');
+            const people = edit ? editCoPresenters : coPresenters;
+            if (people.length >= 2 || busy) return;
+            people.push({ name: '', email: '' });
+            renderPresenters(edit);
+          });
+        });
         const pretty = (d) =>
           new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', {
             timeZone: 'UTC',
@@ -980,6 +1048,8 @@
           $('verify').disabled = busy;
           $('save-edit').disabled = busy || !token;
           $('organizer-refresh').disabled = busy || !token;
+          $('add-presenter').disabled = busy || coPresenters.length >= 2;
+          $('edit-add-presenter').disabled = busy || editCoPresenters.length >= 2;
           for (const filter of ['all', 'pending', 'booked'])
             $('filter-' + filter).disabled = busy || !token;
           for (const id of ['access-review', 'access-save', 'access-discard'])
@@ -1183,6 +1253,9 @@
           $('email').readOnly = false;
           $('verify-area').hidden = true;
           $('edit-form').hidden = true;
+          editCoPresenters = [];
+          $('edit-co-presenters').replaceChildren();
+          ['name', 'email', 'topic', 'activity', 'details'].forEach((key) => { $('edit-' + key).value = ''; });
           $('my-section').hidden = true;
           $('my-bookings').replaceChildren();
           $('organizer-section').hidden = true;
@@ -1268,15 +1341,18 @@
             const person = document.createElement('p');
             person.textContent = r.name;
             row.append(person);
-            const email = document.createElement('a');
-            email.href = 'mailto:' + r.email;
-            email.textContent = r.email;
-            email.className = 'signup-contact';
             const plans = document.createElement('details');
             plans.className = 'signup-details';
             const planSummary = document.createElement('summary');
             planSummary.textContent = 'View plans';
-            plans.append(planSummary, email);
+            plans.append(planSummary);
+            (r.presenters || [{ name: r.name, email: r.email }]).forEach((presenter) => {
+              const email = document.createElement('a');
+              email.href = 'mailto:' + presenter.email;
+              email.textContent = presenter.name + ' · ' + presenter.email;
+              email.className = 'signup-contact';
+              plans.append(email);
+            });
             const grid = document.createElement('div');
             grid.className = 'signup-grid';
             const field = (parent, label, value) => {
@@ -1404,6 +1480,12 @@
               pretty(r.date) + (asOrganizer ? ' · Organizer edit for ' + r.name : '');
             for (const key of ['name', 'topic', 'activity', 'details'])
               $('edit-' + key).value = r[key] || '';
+            const people = r.presenters || [{ name: r.name, email: r.email }];
+            const submitter = people.find((person) => person.email === r.email) || people[0];
+            $('edit-name').value = submitter.name;
+            $('edit-email').value = r.email || submitter.email;
+            editCoPresenters = people.filter((person) => person !== submitter).map((person) => ({ ...person }));
+            renderPresenters(true);
             $('edit-form').hidden = false;
             $('edit-name').focus();
           });
@@ -1778,6 +1860,7 @@
               token,
               id: editing,
               name: $('edit-name').value,
+              presenters: formPresenters(true),
               topic: $('edit-topic').value,
               activity: $('edit-activity').value,
               details: $('edit-details').value
@@ -1827,6 +1910,7 @@
               token,
               date: chosen,
               name: $('name').value,
+              presenters: formPresenters(false),
               topic: $('topic').value,
               activity: $('activity').value,
               details: $('details').value,
