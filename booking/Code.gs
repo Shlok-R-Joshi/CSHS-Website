@@ -465,7 +465,8 @@ function verifyCode(email, code) {
     cache.remove(key);
     var token = Utilities.getUuid() + Utilities.getUuid();
     cache.put('auth:' + digest_(token), email, 1800);
-    return { token: token, organizer: !!dashboardRole_(email), role: dashboardRole_(email) };
+    return { token: token, email: email, expiresAt: Date.now() + 1800000,
+      organizer: !!dashboardRole_(email), role: dashboardRole_(email) };
   });
 }
 function identity_(token) {

@@ -99,6 +99,25 @@
     <script>
       (() => {
         const $ = (id) => document.getElementById(id);
+        const authKey = 'csw:verified-session:v1';
+        function forgetAuth() { try { sessionStorage.removeItem(authKey); } catch (_) {} }
+        function savedAuth() {
+          try {
+            const saved = JSON.parse(sessionStorage.getItem(authKey) || 'null');
+            if (!saved) return null;
+            if (typeof saved.token !== 'string' || !saved.token || saved.token.length > 100 ||
+                typeof saved.email !== 'string' || saved.email.length > 120 || !/^[a-z0-9._+-]+@henricostudents\.org$/.test(saved.email) ||
+                !Number.isFinite(saved.expiresAt) || saved.expiresAt <= Date.now() || saved.expiresAt > Date.now() + 1860000) {
+              forgetAuth(); return null;
+            }
+            return saved;
+          } catch (_) { forgetAuth(); return null; }
+        }
+        function rememberAuth(result, email) {
+          const saved = { token: result.token, email: result.email || email.trim().toLowerCase(),
+            expiresAt: Number.isFinite(result.expiresAt) ? result.expiresAt : Date.now() + 1800000 };
+          try { sessionStorage.setItem(authKey, JSON.stringify(saved)); } catch (_) {}
+        }
         let token = '', model = null, selectedId = '', requestedBooking = '', embedId = '', pendingSubmission = null, pendingSlides = null;
         let busy = false;
         function message(text, kind = '') {
@@ -108,11 +127,16 @@
         }
         function showError(error, suffix = '') {
           if (/Verification expired|Verify your school email first/.test(error.message)) {
-            token = '';
-            $('verification').hidden = false; $('verify-form').hidden = true; $('code').value = '';
+            expireAuth();
             message('Your verification expired. Verify the same school email again; your answers and chosen file are still here.', 'error');
             $('email').focus();
           } else message(error.message + suffix, 'error');
+        }
+        function expireAuth() {
+          token = ''; forgetAuth();
+          $('verification').hidden = false; $('verify-form').hidden = true; $('code').value = '';
+          ['choose-session', 'reflection', 'already-saved', 'slide-status'].forEach(id => { $(id).hidden = true; });
+          $('signed-in').textContent = ''; $('session-details').textContent = ''; $('slides-list').replaceChildren();
         }
         function resize() {
           if (embedId && window.top !== window)
@@ -153,7 +177,12 @@
         }
         async function load() {
           const previousEmail = model?.email;
-          model = await call('feedbackDashboard', token);
+          const activeToken = token;
+          let nextModel;
+          try { nextModel = await call('feedbackDashboard', activeToken); }
+          catch (error) { if (token !== activeToken) return; throw error; }
+          if (!activeToken || token !== activeToken) return;
+          model = nextModel;
           model.bookings = model.bookings.filter((booking) => booking.canSubmit !== false);
           if (previousEmail && previousEmail !== model.email) {
             pendingSubmission = null; pendingSlides = null; $('reflection').reset(); $('replacement-form').reset();
@@ -181,7 +210,7 @@
           try { await load(); }
           catch (error) {
             if (/Verification expired|Verify your school email first/.test(error.message)) {
-              token = ''; $('verification').hidden = false; $('verify-form').hidden = true; $('code').value = '';
+              expireAuth();
               successText += ' Verify your school email again to see the latest slide status.';
             } else successText += ' Refresh to see the latest slide status.';
           }
@@ -204,7 +233,7 @@
           busy = true; $('verify').disabled = true;
           try {
             const auth = await call('verifyCode', $('email').value.trim(), $('code').value.trim());
-            token = auth.token; await load();
+            token = auth.token; rememberAuth(auth, $('email').value); await load();
           } catch (error) { showError(error); }
           finally { busy = false; $('verify').disabled = false; resize(); }
         });
@@ -217,12 +246,22 @@
           try { await load(); } catch (error) { showError(error); }
           finally { busy = false; formEnabled(true); }
         });
-        $('sign-out').addEventListener('click', () => {
+        function signOut(clearStored = true) {
           token = ''; model = null; selectedId = ''; pendingSubmission = null; pendingSlides = null;
+          if (clearStored) forgetAuth();
           $('reflection').reset(); $('reflection').hidden = true; $('choose-session').hidden = true;
           $('slide-status').hidden = true; $('replacement-form').reset();
           $('already-saved').hidden = true; $('verification').hidden = false; $('verify-form').hidden = true;
-          $('code').value = ''; message('Enter the email listed for you on the presentation.');
+          $('code').value = ''; $('email').value = ''; $('signed-in').textContent = '';
+          $('slides-list').replaceChildren(); $('session').replaceChildren(); $('session-details').textContent = '';
+          message('Enter the email listed for you on the presentation.');
+        }
+        $('sign-out').addEventListener('click', () => signOut());
+        if (window.addEventListener) window.addEventListener('storage', (event) => {
+          if ((event.key !== authKey && event.key !== null) || !token) return;
+          let next;
+          try { next = event.newValue ? JSON.parse(event.newValue) : null; } catch (_) {}
+          if (!next || next.token !== token) signOut(false);
         });
         function readFile(file) {
           if (!file) return Promise.resolve(null);
@@ -290,6 +329,12 @@
           requestedBooking = parameters.booking || '';
           embedId = parameters.embedId || '';
           resize();
+          const saved = window.google && google.script && google.script.run && savedAuth();
+          if (saved) {
+            token = saved.token; $('email').value = saved.email; busy = true; formEnabled(false);
+            message('Restoring your verified school email session…');
+            load().catch((error) => showError(error)).finally(() => { busy = false; formEnabled(true); resize(); });
+          }
         }
         if (window.google && google.script && google.script.url)
           google.script.url.getLocation((location) => locationReady(location.parameter || {}));

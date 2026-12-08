@@ -5,6 +5,7 @@ This branch is a reviewable first iteration. It is not merged or deployed. Devel
 ## What changes
 
 - CS Wednesday signup collects each presenter's name and HCPS email (up to three). The verified submitter must be one of them. Approvals, reminders and invitations include all presenters; old single-contact bookings remain readable.
+- Email verification survives refresh in the same browser tab for the remainder of its existing 30-minute window. Sign-out clears it. The browser stores only the temporary token, email and expiry in session storage; server checks still control access, and refreshing never extends the expiry. If browser storage is unavailable, verification still works until the page is refreshed.
 - On each approved presentation date, the existing email worker sends each presenter their own reflection link at or after **1 PM America/New_York**. It skips cancellation, closures, conflicts, late approvals, already submitted reflections and already attempted emails. The existing 15-minute trigger means delivery can occur up to roughly 15 minutes after the target, or later during a Google outage.
 - `html/csw-feedback.html` embeds the school-hosted reflection form, with a direct-tab fallback for Google sign-in. It asks for a 1–5 rating, what went well, what to change, preparation hours, what was learned, Consultant of the Week status and PDF/PPT/PPTX slides. Each presenter writes their own reflection; one group member can upload the group's deck. Corrected slides can be uploaded without overwriting a saved reflection.
 - Uploads (maximum 10 MB) enter private school-owned Drive storage and the owner's review queue. File format checks are not a content-appropriateness review.
@@ -18,7 +19,7 @@ This branch is a reviewable first iteration. It is not merged or deployed. Devel
 node scripts/mock-server.cjs
 ```
 
-Open `http://127.0.0.1:8769`. The mock control page provides fake accounts, a fake inbox with verification codes, sample slides, and links to the actual website/forms. Its clock and mock Google services make the flows repeatable. No Google credentials are used. State is local and disposable. Do not use real student data in the mock preview.
+Open `http://127.0.0.1:8769/` for the full CSHS website, including its normal navigation and existing meeting slideshow. Open `http://127.0.0.1:8769/__mock` for test controls, fake accounts, a fake inbox with verification codes, sample slides, and links to the website/forms. The clock and mock Google services make the flows repeatable. No Google credentials are used. State is local and disposable. Do not use real student data in the mock preview.
 
 Unlike a plain static server using the live deployment URL, this server routes Apps Script calls to the actual `.gs` functions with mock services. Permissions, validation, notifications and publication are exercised on the same functions that will run in production.
 
@@ -48,7 +49,7 @@ Both automations are created **paused** in the owner's current chat/Scheduled on
 
 ## Deployment order for a later approved launch
 
-Validation: all **207 automated tests** and syntax checks for **26 script sources** plus the Apps Script manifest pass. The local Chrome walkthrough verified the embedded reflection form, mock email verification, a PDF upload, private staging, owner review and publication into the archive. It also verified tutoring matching/approval and recording 20 actual minutes from a 30-minute scheduled session (0.33 hours in history). Reflection and tutoring layouts were inspected at 390-pixel width. Automated tests cover group signup, separate recipients, PowerPoint validation, authorization and failure paths. These checks do not establish real Google delivery or school Drive access.
+Validation: all **238 automated tests** and syntax checks for **26 script sources** plus the Apps Script manifest pass. The local Chrome walkthrough verified the embedded reflection form, mock email verification, a PDF upload, private staging, owner review and publication into the archive. It also verified tutoring matching/approval and recording 20 actual minutes from a 30-minute scheduled session (0.33 hours in history). Reflection and tutoring layouts were inspected at 390-pixel width. Additional browser checks verified presenter and owner sessions survive refresh, sign-out remains signed out after refresh, and full-site navigation works. Automated tests cover group signup, separate recipients, PowerPoint validation, authorization and failure paths. These checks do not establish real Google delivery or school Drive access.
 
 1. Review the diff and mock results. Preserve existing reservations, Form responses, calendars, private properties and permissions.
 2. Back up the existing school Apps Script source. It currently combines core `.gs` files into Code.gs: replace the matching functions without duplicating them. Include `Feedback.gs`, `Schoology.gs`, the updated tutoring/core/notification files and all HTML views (`Widget`, `Calendar`, `TutoringPage`, `FeedbackPage`, `Archive`, `SchoologyReminder`).

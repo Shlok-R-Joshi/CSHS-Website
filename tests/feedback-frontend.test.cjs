@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const { pdfFixture } = require('./helpers/mock-services.cjs');
 
 // Run the real form script with a small DOM and a fake Google transport.
-function page() {
+function page(options = {}) {
   const html = fs.readFileSync(path.join(__dirname, '../booking/FeedbackPage.html'), 'utf8');
   const elements = new Map();
   class Element {
@@ -24,12 +24,15 @@ function page() {
   }
   for (const match of html.matchAll(/id="([^"]+)"/g)) elements.set(match[1], new Element(match[1]));
   let focused = '', verified = 0;
-  const calls = [], state = { expired: false, saved: false, loseResponse: false, hasSlides: false, slides: [] };
+  const calls = [], state = { expired: false, saved: false, loseResponse: false, hasSlides: false, slides: [], ...options.state };
   const selectedFile = { name: 'slides.pdf', type: 'application/pdf', size: pdfFixture().length, bytes: pdfFixture() };
   const handlers = {
     requestCode: () => ({}),
-    verifyCode: () => { state.expired = false; return { token: 'verified-' + ++verified }; },
-    feedbackDashboard: () => ({ email: 'presenter@henricostudents.org', role: 'presenter', feedbackEnabled: true, bookings: [{ id: 'mock-booking', date: '2026-09-30', topic: 'Mock topic', names: ['Mock presenter'], feedback: state.saved ? { rating: 4 } : null, hasSlides: state.hasSlides, slides: state.slides }] }),
+    verifyCode: () => { state.expired = false; return { token: 'verified-' + ++verified, email: 'presenter@henricostudents.org', expiresAt: Date.now() + 1800000 }; },
+    feedbackDashboard: () => {
+      if (state.expired) throw Error('Verification expired. Verify your school email again.');
+      return { email: 'presenter@henricostudents.org', role: 'presenter', feedbackEnabled: true, bookings: [{ id: 'mock-booking', date: '2026-09-30', topic: 'Mock topic', names: ['Mock presenter'], feedback: state.saved ? { rating: 4 } : null, hasSlides: state.hasSlides, slides: state.slides }] };
+    },
     submitPresentationFeedback: (input) => {
       if (state.expired) throw Error('Verification expired. Verify your school email again.');
       state.saved = true; state.hasSlides = true;
@@ -40,7 +43,7 @@ function page() {
       if (state.expired) throw Error('Verification expired. Verify your school email again.');
       state.slides.push({ id: 'mock-deck-new', fileName: input.file.name, status: 'pending_review' });
       return { saved: true, presentationId: 'mock-deck-new', bookingId: input.bookingId };
-    }
+    }, ...options.handlers
   };
   function runner(success, failure) {
     return new Proxy({}, { get(_, method) {
@@ -56,7 +59,7 @@ function page() {
   const window = { google, location: { search: '?booking=mock-booking' } }; window.top = window;
   const context = vm.createContext({
     document: { getElementById: id => elements.get(id), createElement: () => new Element(), querySelectorAll: () => [...elements.values()], documentElement: { scrollHeight: 800 }, body: {} },
-    window, google, URLSearchParams, crypto, setTimeout, clearTimeout, console,
+    window, google, URLSearchParams, crypto, setTimeout, clearTimeout, console, sessionStorage: options.storage,
     FileReader: class { readAsDataURL(file) { this.result = 'data:' + file.type + ';base64,' + file.bytes.toString('base64'); queueMicrotask(() => this.onload()); } }
   });
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
@@ -72,6 +75,58 @@ function page() {
   }
   return { $, verify, fill, state, calls, selectedFile, handlers, focused: () => focused };
 }
+
+const pause = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+function authStorage(saved) {
+  const values = new Map(saved ? [['csw:verified-session:v1', JSON.stringify(saved)]] : []);
+  return { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
+}
+
+test('feedback restores a verified tab session with private data fetched again and fixed expiry', async () => {
+  const storage = authStorage();
+  const first = page({ storage }); await first.verify();
+  const saved = JSON.parse(storage.getItem('csw:verified-session:v1'));
+  assert.deepEqual(Object.keys(saved).sort(), ['email', 'expiresAt', 'token']);
+  const restored = page({ storage, state: { saved: true, hasSlides: true, slides: [{ fileName: 'private.pdf', status: 'needs_changes' }] } });
+  await pause();
+  assert.equal(restored.calls.some(c => c.method === 'verifyCode'), false);
+  assert.equal(restored.calls.find(c => c.method === 'feedbackDashboard').args[0], saved.token);
+  assert.equal(restored.$('verification').hidden, true);
+  assert.equal(restored.$('already-saved').hidden, false);
+  assert.equal(storage.getItem('csw:verified-session:v1'), JSON.stringify(saved));
+  await restored.$('sign-out').event('click');
+  assert.equal(storage.getItem('csw:verified-session:v1'), null);
+  assert.equal(restored.$('slide-status').hidden, true);
+  assert.equal(restored.$('slides-list').children.length, 0);
+});
+
+test('feedback clears expired saved sessions and does not reveal private data', async () => {
+  const expired = { token: 'expired', email: 'presenter@henricostudents.org', expiresAt: Date.now() - 1 };
+  const storage = authStorage(expired), local = page({ storage }); await pause();
+  assert.equal(storage.getItem('csw:verified-session:v1'), null);
+  assert.equal(local.calls.some(c => c.method === 'feedbackDashboard'), false);
+  storage.setItem('csw:verified-session:v1', JSON.stringify({ ...expired, expiresAt: Date.now() + 10000 }));
+  const server = page({ storage, state: { expired: true } }); await pause();
+  assert.equal(storage.getItem('csw:verified-session:v1'), null);
+  assert.equal(server.$('verification').hidden, false);
+  assert.equal(server.$('slides-list').children.length, 0);
+});
+
+test('feedback preserves a stored session after a transient restore failure', async () => {
+  const saved = { token: 'saved', email: 'presenter@henricostudents.org', expiresAt: Date.now() + 10000 };
+  const storage = authStorage(saved);
+  const p = page({ storage, handlers: { feedbackDashboard: () => { throw Error('Connection unavailable'); } } }); await pause();
+  assert.equal(storage.getItem('csw:verified-session:v1'), JSON.stringify(saved));
+  assert.equal(p.$('slides-list').children.length, 0);
+  assert.match(p.$('status').textContent, /Connection unavailable/);
+});
+
+test('feedback verification still works when tab storage is blocked', async () => {
+  const storage = { getItem() { throw Error('Blocked'); }, setItem() { throw Error('Blocked'); }, removeItem() { throw Error('Blocked'); } };
+  const p = page({ storage }); await p.verify();
+  assert.equal(p.$('verification').hidden, true);
+  assert.equal(p.$('reflection').hidden, false);
+});
 
 test('expired feedback verification preserves answers, file, and request ID across re-verification', async () => {
   const p = page(); await p.verify(); p.fill(); p.state.expired = true;

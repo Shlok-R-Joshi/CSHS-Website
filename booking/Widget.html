@@ -693,6 +693,7 @@
               </div>
             </div>
             <p class="note" id="verification"></p>
+            <button type="button" id="sign-out" hidden>Sign out / use another email</button>
             <label for="name">Your name (First and Last)</label>
             <input id="name" autocomplete="name" placeholder="Your first and last name" maxlength="100" required />
             <p class="note">Your verified school email above is your presenter email.</p>
@@ -911,6 +912,26 @@
         // Short way to find an element by its ID.
         const $ = (id) => document.getElementById(id);
         const live = !!(window.google && google.script && google.script.run);
+        // One verified session per browser tab; the server still checks every private request.
+        const authKey = 'csw:verified-session:v1';
+        function forgetAuth() { try { sessionStorage.removeItem(authKey); } catch (_) {} }
+        function savedAuth() {
+          try {
+            const saved = JSON.parse(sessionStorage.getItem(authKey) || 'null');
+            if (!saved) return null;
+            if (typeof saved.token !== 'string' || !saved.token || saved.token.length > 100 ||
+                typeof saved.email !== 'string' || saved.email.length > 120 || !/^[a-z0-9._+-]+@henricostudents\.org$/.test(saved.email) ||
+                !Number.isFinite(saved.expiresAt) || saved.expiresAt <= Date.now() || saved.expiresAt > Date.now() + 1860000) {
+              forgetAuth(); return null;
+            }
+            return saved;
+          } catch (_) { forgetAuth(); return null; }
+        }
+        function rememberAuth(result, email) {
+          const saved = { token: result.token, email: result.email || email.trim().toLowerCase(),
+            expiresAt: Number.isFinite(result.expiresAt) ? result.expiresAt : Date.now() + 1800000 };
+          try { sessionStorage.setItem(authKey, JSON.stringify(saved)); } catch (_) {}
+        }
         let model,
           month,
           chosen = '',
@@ -1045,6 +1066,8 @@
                   ? 'Choose an available date'
                   : 'Submit request';
           $('send-code').disabled = !live || busy || !!token;
+          $('sign-out').hidden = !token;
+          $('sign-out').disabled = busy;
           $('verify').disabled = busy;
           $('save-edit').disabled = busy || !token;
           $('organizer-refresh').disabled = busy || !token;
@@ -1239,14 +1262,15 @@
             controls();
           }
         }
-        function resetExpiredVerification(error) {
+        function resetExpiredVerification(error, clearStored = true) {
           if (
-            !/Verification expired|Verify your school email first|Dashboard permission denied/.test(
+            !/Verification expired|Verify your school email first/.test(
               error.message
             )
           )
             return;
           token = '';
+          if (clearStored) forgetAuth();
           editing = '';
           organizer = false;
           editingAsOrganizer = false;
@@ -1275,6 +1299,7 @@
           $('access-members').replaceChildren();
           $('access-status').textContent = '';
           $('verification').textContent = 'Verification expired. Send a new code to continue.';
+          $('code').value = '';
         }
         async function action(fn, status) {
           if (busy) return;
@@ -1308,7 +1333,9 @@
             await loadOrganizer();
             return;
           }
-          const rows = await rpc('myBookings', token);
+          const activeToken = token;
+          const rows = await rpc('myBookings', activeToken);
+          if (!activeToken || token !== activeToken) return;
           $('my-section').hidden = false;
           $('my-bookings').replaceChildren();
           rowButtons = [];
@@ -1556,7 +1583,9 @@
           container.append(row);
         }
         async function loadOrganizer() {
-          const access = await rpc('dashboardAccess', token);
+          const activeToken = token;
+          const access = await rpc('dashboardAccess', activeToken);
+          if (!activeToken || token !== activeToken) return;
           dashboardRole = access.role;
           if (!dashboardRole) {
             organizer = false;
@@ -1578,7 +1607,8 @@
           $('access-panel').hidden = dashboardRole !== 'owner';
           $('calendar-panel').hidden = dashboardRole !== 'owner';
           if (dashboardRole === 'owner') renderAccess(access.members);
-          const rows = await rpc('organizerBookings', token);
+          const rows = await rpc('organizerBookings', activeToken);
+          if (token !== activeToken) return;
           $('organizer-section').hidden = false;
           organizerRows = rows;
           renderOrganizer();
@@ -1883,11 +1913,13 @@
           action(async () => {
             const r = await rpc('verifyCode', $('email').value, $('code').value);
             token = r.token;
+            rememberAuth(r, $('email').value);
+            $('email').value = r.email || $('email').value.trim().toLowerCase();
             organizer = r.organizer === true;
             $('email').readOnly = true;
             $('verify-area').hidden = true;
             $('verification').textContent =
-              'School email verified for 30 minutes. Refresh this page to use another account.';
+              'School email verified for up to 30 minutes in this tab. Refreshing keeps you signed in.';
             message(
               organizer
                 ? 'Verified. Your private organizer panel is below the signup form.'
@@ -1937,6 +1969,21 @@
             await reloadMineAfterSuccess();
           });
         });
+        function signOut(clearStored = true) {
+          resetExpiredVerification(new Error('Verification expired'), clearStored);
+          $('email').value = '';
+          ['name', 'topic', 'activity', 'details'].forEach((id) => { $(id).value = ''; });
+          coPresenters = []; renderPresenters(false); requestId = crypto.randomUUID();
+          $('verification').textContent = 'Signed out. Enter your school email to continue.';
+          message('Signed out.'); controls();
+        }
+        $('sign-out').addEventListener('click', () => signOut());
+        if (window.addEventListener) window.addEventListener('storage', (event) => {
+          if ((event.key !== authKey && event.key !== null) || !token) return;
+          let next;
+          try { next = event.newValue ? JSON.parse(event.newValue) : null; } catch (_) {}
+          if (!next || next.token !== token) signOut(false);
+        });
         $('prev').addEventListener('click', () => move(-1));
         $('next').addEventListener('click', () => move(1));
         function move(delta) {
@@ -1985,9 +2032,27 @@
             sendHeight();
           }
         }
-        refresh().then(() => {
+        refresh().then(async () => {
           if (live) google.script.url.getLocation((loc) => locationReady(loc.parameter));
           else locationReady(Object.fromEntries(new URLSearchParams(location.search)));
+          const saved = live && savedAuth();
+          if (saved) await action(async () => {
+            token = saved.token;
+            $('email').value = saved.email;
+            const activeToken = token;
+            let access;
+            try { access = await rpc('dashboardAccess', activeToken); }
+            catch (error) { if (token !== activeToken) return; throw error; }
+            if (token !== activeToken) return;
+            organizer = !!access.role;
+            $('email').readOnly = true;
+            $('verify-area').hidden = true;
+            $('verification').textContent = 'Your verified school email session was restored for this tab.';
+            await mine();
+            if (organizer && !$('organizer-section').hidden) {
+              $('signup-summary').hidden = false; $('student-form').open = false;
+            }
+          });
         });
         // Refresh shared availability while idle, without resetting in-progress form fields.
         setInterval(() => {

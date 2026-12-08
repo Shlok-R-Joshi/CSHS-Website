@@ -14,9 +14,9 @@ const pause = async () => {
 };
 
 // Execute the actual page handlers with a small DOM and controlled Google replies.
-function app() {
+function app(options = {}) {
   const elements = new Map(), all = [], timers = new Map(), calls = [];
-  const replies = {}, late = [];
+  const replies = options.replies || {}, late = [], storage = options.storage || new Map(), listeners = {};
   let timerId = 0;
   class Element {
     constructor(tag = "div") {
@@ -70,6 +70,8 @@ function app() {
     details: "Loops\nArrays", date: "2026-10-15",
   };
   get("tutor-form").data = { name: "Tutor One", other: "" };
+  get("workspace").hidden = true;
+  get("check-code").hidden = true;
   let success, failure;
   const runner = new Proxy({}, {
     get(target, method) {
@@ -87,6 +89,12 @@ function app() {
   const context = {
     console, crypto, URLSearchParams, Date, Intl,
     location: { search: "" },
+    window: { addEventListener: (name, fn) => { listeners[name] = fn; } },
+    sessionStorage: {
+      getItem(key) { if (options.storageBlocked) throw Error("Storage blocked"); return storage.get(key) || null; },
+      setItem(key, value) { if (options.storageBlocked) throw Error("Storage blocked"); storage.set(key, String(value)); },
+      removeItem(key) { if (options.storageBlocked) throw Error("Storage blocked"); storage.delete(key); },
+    },
     FormData: class { constructor(form) { return Object.entries(form.data); } },
     document: {
       body: new Element("body"),
@@ -106,7 +114,8 @@ function app() {
   for (const id of ["student-times", "tutor-times", "tutor-courses"])
     get(id).querySelectorAll("*").find((e) => e.tag === "input").checked = true;
   return {
-    get, replies, calls, late, course, all,
+    get, replies, calls, late, course, all, storage,
+    storageEvent(event) { listeners.storage(event); },
     async submit(id) {
       const target = get(id);
       target.onsubmit({ preventDefault() {}, target });
@@ -307,4 +316,127 @@ test("expired invitations stay visible in delivery issues after the scheduled ti
   assert.equal(h.get("count").textContent, "1 record");
   const text = h.get("admin-list").querySelectorAll("*").map(e => e.textContent).join("\n");
   assert.match(text, /expired invitation was not delivered/);
+});
+
+const authKey = "csw:verified-session:v1";
+function savedAuth(overrides = {}) {
+  return { token: "saved-verified-token", email: "student@henricostudents.org", expiresAt: Date.now() + 600000, ...overrides };
+}
+function authStorage(saved = savedAuth()) { return new Map([[authKey, JSON.stringify(saved)]]); }
+const studentModel = () => ({ email: "student@henricostudents.org", role: "", records: [session()] });
+
+test("refresh restores a saved token only after the server validates it without extending expiry", async () => {
+  const saved = savedAuth(), storage = authStorage(saved);
+  const h = app({ storage, replies: { tutoringDashboard: [noResponse] } });
+  assert.equal(h.get("workspace").hidden, true);
+  assert.equal(h.get("my-list").children.length, 0);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0].method, "tutoringDashboard");
+  assert.equal(h.calls[0].args[0], saved.token);
+  h.late[0].success(studentModel()); await pause();
+  assert.equal(h.get("workspace").hidden, false);
+  assert.equal(h.get("verification").hidden, true);
+  assert.equal(h.get("signed-in").textContent, saved.email);
+  assert.deepEqual(JSON.parse(storage.get(authKey)), saved);
+});
+
+test("successful verification stores only token, email and the server's original expiry", async () => {
+  const h = app(), expiry = Date.now() + 1800000;
+  h.get("email").value = " STUDENT@henricostudents.org ";
+  h.replies.verifyCode = [{ token: "new-token", email: "student@henricostudents.org", expiresAt: expiry, role: "owner" }];
+  h.replies.tutoringDashboard = [studentModel()];
+  await h.submit("check-code");
+  assert.deepEqual(JSON.parse(h.storage.get(authKey)), { token: "new-token", email: "student@henricostudents.org", expiresAt: expiry });
+  assert.equal(h.get("admin-tab").hidden, true, "role comes from the fresh dashboard, not cached login metadata");
+});
+
+test("old deployments get a fixed 30-minute fallback while blocked browser storage never breaks sign-in", async () => {
+  for (const storageBlocked of [false, true]) {
+    const h = app({ storageBlocked }), before = Date.now();
+    h.get("email").value = " STUDENT@henricostudents.org ";
+    await signIn(h, studentModel());
+    assert.equal(h.get("workspace").hidden, false);
+    if (storageBlocked) assert.equal(h.storage.size, 0);
+    else {
+      const saved = JSON.parse(h.storage.get(authKey));
+      assert.equal(saved.email, "student@henricostudents.org");
+      assert.ok(saved.expiresAt >= before + 1800000 && saved.expiresAt <= Date.now() + 1800000);
+    }
+  }
+});
+
+test("expired, malformed or implausible saved sessions are removed without a private request", async () => {
+  for (const value of ["not-json", "null", JSON.stringify(savedAuth({ token: "" })),
+    JSON.stringify(savedAuth({ token: "x".repeat(101) })), JSON.stringify(savedAuth({ email: "outside@example.org" })),
+    JSON.stringify(savedAuth({ expiresAt: Date.now() - 1 })), JSON.stringify(savedAuth({ expiresAt: Date.now() + 7200000 }))]) {
+    const h = app({ storage: new Map([[authKey, value]]) }); await pause();
+    assert.equal(h.calls.length, 0);
+    assert.equal(h.storage.has(authKey), false);
+    assert.equal(h.get("workspace").hidden, true);
+  }
+});
+
+test("early server expiry removes the saved session, while a network failure preserves it but hides all data", async () => {
+  for (const expired of [true, false]) {
+    const saved = savedAuth(), h = app({ storage: authStorage(saved), replies: {
+      tutoringDashboard: [new Error(expired ? "Verification expired. Verify your school email again." : "Network unavailable")],
+    } });
+    await pause();
+    assert.equal(h.storage.has(authKey), !expired);
+    assert.equal(h.get("workspace").hidden, true);
+    assert.equal(h.get("verification").hidden, false);
+    assert.equal(h.get("my-list").children.length, 0);
+    assert.equal(h.get("admin-list").children.length, 0);
+  }
+});
+
+test("explicit sign-out clears private records, draft forms and saved auth despite a late restoration response", async () => {
+  const h = app({ storage: authStorage(), replies: { tutoringDashboard: [noResponse] } });
+  h.get("signout").onclick();
+  assert.equal(h.storage.has(authKey), false);
+  assert.equal(h.get("help-form").resetCount, 1);
+  assert.equal(h.get("tutor-form").resetCount, 1);
+  h.late[0].success(studentModel()); await pause();
+  assert.equal(h.get("workspace").hidden, true);
+  assert.equal(h.get("signed-in").textContent, "");
+  assert.equal(h.get("my-list").children.length, 0);
+  assert.equal(h.get("message").textContent, "Signed out.");
+});
+
+test("another embedded form signing out or switching identity hides this form without removing its new session", async () => {
+  const h = app({ storage: authStorage(), replies: { tutoringDashboard: [studentModel()] } }); await pause();
+  assert.equal(h.get("workspace").hidden, false);
+  const newSession = savedAuth({ token: "another-token", email: "another@henricostudents.org" });
+  h.storage.set(authKey, JSON.stringify(newSession));
+  h.storageEvent({ key: authKey, newValue: JSON.stringify(newSession) });
+  assert.equal(h.get("workspace").hidden, true);
+  assert.equal(h.get("my-list").children.length, 0);
+  assert.deepEqual(JSON.parse(h.storage.get(authKey)), newSession);
+  assert.match(h.get("message").textContent, /Sign-in changed/);
+});
+
+test("switching accounts resets the previous account's unsent drafts", async () => {
+  const h = app();
+  await signIn(h, studentModel());
+  const firstCount = h.get("help-form").resetCount;
+  h.replies.verifyCode = [{ token: "second-token", email: "second@henricostudents.org", expiresAt: Date.now() + 1800000 }];
+  h.replies.tutoringDashboard = [{ email: "second@henricostudents.org", role: "", records: [] }];
+  await h.submit("check-code");
+  assert.equal(h.get("help-form").resetCount, firstCount + 1);
+  assert.equal(h.get("tutor-form").resetCount, firstCount + 1);
+  assert.equal(h.get("signed-in").textContent, "second@henricostudents.org");
+});
+
+test("a new sign-in can finish after sign-out without an older restore response replacing it", async () => {
+  const h = app({ storage: authStorage(), replies: { tutoringDashboard: [noResponse] } });
+  h.get("signout").onclick();
+  h.get("email").value = "second@henricostudents.org";
+  h.replies.verifyCode = [{ token: "second-token", email: "second@henricostudents.org", expiresAt: Date.now() + 1800000 }];
+  h.replies.tutoringDashboard = [{ email: "second@henricostudents.org", role: "", records: [] }];
+  await h.submit("check-code");
+  assert.equal(h.get("signed-in").textContent, "second@henricostudents.org");
+  h.late[0].success(studentModel()); await pause();
+  assert.equal(h.get("signed-in").textContent, "second@henricostudents.org");
+  assert.equal(h.get("workspace").hidden, false);
+  assert.equal(JSON.parse(h.storage.get(authKey)).token, "second-token");
 });

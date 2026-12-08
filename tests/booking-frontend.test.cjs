@@ -272,9 +272,10 @@ const schedule = () => ({
   ]
 });
 
-function app(responses = {}, parameters = {}) {
+function app(responses = {}, parameters = {}, storage) {
   const h = surface(),
     calls = [];
+  if (storage) h.context.sessionStorage = storage;
   // Keep upcoming/past dashboard tests independent of the day they are run.
   h.context.Date = class extends Date {
     constructor(...args) {
@@ -332,6 +333,67 @@ function app(responses = {}, parameters = {}) {
   };
   return h;
 }
+
+function authStorage(saved) {
+  const values = new Map(saved ? [['csw:verified-session:v1', JSON.stringify(saved)]] : []);
+  return { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
+}
+const verifiedSession = () => ({ token: 'verified-session', email: 'student@henricostudents.org', expiresAt: Date.now() + 1800000 });
+
+test('verified booking session survives a refresh without extending expiry or storing private data', async () => {
+  const saved = verifiedSession(), storage = authStorage();
+  const first = app({ verifyCode: [saved] }, {}, storage); await pause();
+  first.get('email').value = saved.email; await first.click('verify');
+  assert.deepEqual(JSON.parse(storage.getItem('csw:verified-session:v1')), saved);
+  const restored = app({ dashboardAccess: [{ role: '', members: [] }], myBookings: [[reservation]] }, {}, storage);
+  await pause();
+  assert.equal(restored.calls.filter(c => c.name === 'verifyCode').length, 0);
+  assert.equal(restored.calls.find(c => c.name === 'myBookings').args[0], saved.token);
+  assert.equal(restored.get('my-section').hidden, false);
+  assert.equal(restored.get('email').readOnly, true);
+  assert.deepEqual(JSON.parse(storage.getItem('csw:verified-session:v1')), saved);
+  await restored.click('sign-out');
+  assert.equal(storage.getItem('csw:verified-session:v1'), null);
+  assert.equal(restored.get('my-section').hidden, true);
+  assert.equal(restored.get('my-bookings').children.length, 0);
+  assert.equal(restored.get('email').value, '');
+});
+
+test('booking rejects locally expired or malformed sessions without private requests', async () => {
+  for (const value of [JSON.stringify({ ...verifiedSession(), expiresAt: Date.now() - 1 }), '{broken']) {
+    const storage = authStorage(); storage.setItem('csw:verified-session:v1', value);
+    const h = app({}, {}, storage); await pause();
+    assert.equal(storage.getItem('csw:verified-session:v1'), null);
+    assert.equal(h.calls.some(c => ['dashboardAccess', 'myBookings', 'organizerBookings'].includes(c.name)), false);
+  }
+});
+
+test('server-expired booking sessions clear storage while network failures keep the session', async () => {
+  for (const [error, cleared] of [['Verification expired. Verify your school email again.', true], ['Connection unavailable', false]]) {
+    const storage = authStorage(verifiedSession());
+    const h = app({ dashboardAccess: [new Error(error)] }, {}, storage); await pause();
+    assert.equal(storage.getItem('csw:verified-session:v1') === null, cleared);
+    assert.equal(h.calls.some(c => c.name === 'myBookings'), false);
+    assert.match(h.get('message').textContent, new RegExp(error.split('.')[0]));
+  }
+});
+
+test('late restored booking data cannot return after sign-out', async () => {
+  const storage = authStorage(verifiedSession());
+  const h = app({ dashboardAccess: [{ role: '', members: [] }], myBookings: [noResponse] }, {}, storage); await pause();
+  await h.click('sign-out');
+  h.finishRead([reservation]); await pause();
+  assert.equal(h.get('my-section').hidden, true);
+  assert.equal(h.get('my-bookings').children.length, 0);
+  assert.equal(storage.getItem('csw:verified-session:v1'), null);
+});
+
+test('unavailable session storage still permits booking email verification', async () => {
+  const unavailable = { getItem() { throw Error('Blocked'); }, setItem() { throw Error('Blocked'); }, removeItem() { throw Error('Blocked'); } };
+  const h = app({}, {}, unavailable); await pause(); await h.click('verify');
+  assert.equal(h.get('my-section').hidden, false);
+  assert.equal(h.get('email').readOnly, true);
+});
 
 test('dashboard filters use the loaded list; plans and history start collapsed', async () => {
   const h = app({

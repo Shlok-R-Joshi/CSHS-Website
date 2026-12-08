@@ -63,6 +63,25 @@
 <script>
 (() => {
   const $ = id => document.getElementById(id);
+  const authKey = 'csw:verified-session:v1';
+  function forgetAuth() { try { sessionStorage.removeItem(authKey); } catch (_) {} }
+  function savedAuth() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(authKey) || 'null');
+      if (!saved) return null;
+      if (typeof saved.token !== 'string' || !saved.token || saved.token.length > 100 ||
+          typeof saved.email !== 'string' || saved.email.length > 120 || !/^[a-z0-9._+-]+@henricostudents\.org$/.test(saved.email) ||
+          !Number.isFinite(saved.expiresAt) || saved.expiresAt <= Date.now() || saved.expiresAt > Date.now() + 1860000) {
+        forgetAuth(); return null;
+      }
+      return saved;
+    } catch (_) { forgetAuth(); return null; }
+  }
+  function rememberAuth(result, email) {
+    const saved = { token: result.token, email: result.email || email.trim().toLowerCase(),
+      expiresAt: Number.isFinite(result.expiresAt) ? result.expiresAt : Date.now() + 1800000 };
+    try { sessionStorage.setItem(authKey, JSON.stringify(saved)); } catch (_) {}
+  }
   let token = '', busy = false, embedId = '', requestId = crypto.randomUUID();
   const live = !!(window.google && google.script && google.script.run);
   function node(tag, text, className) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (className) e.className = className; return e; }
@@ -74,7 +93,7 @@
       google.script.run.withSuccessHandler(value => { clearTimeout(timer); resolve(value); }).withFailureHandler(error => { clearTimeout(timer); reject(error); })[method](...args);
     });
   }
-  function logout() { token = ''; $('moderation').hidden = true; $('verification').hidden = false; $('send-code').hidden = false; $('verify-code').hidden = true; $('queue').replaceChildren(); $('booking').replaceChildren(); }
+  function logout(clearStored = true) { token = ''; if (clearStored) forgetAuth(); $('moderation').hidden = true; $('verification').hidden = false; $('send-code').hidden = false; $('verify-code').hidden = true; $('queue').replaceChildren(); $('booking').replaceChildren(); $('delivery').replaceChildren(); $('email').value = ''; $('code').value = ''; $('owner-upload').reset(); }
   async function action(work) {
     if (busy) return; busy = true; document.querySelectorAll('button').forEach(b => b.disabled = true);
     try { message(''); await work(); } catch(e) { if (/Verification expired|Verify your school email/.test(e.message || '')) logout(); message(e.message || String(e)); }
@@ -96,7 +115,12 @@
   }
   function control(parent, text, handler, secondary) { const button = node('button',text,secondary ? 'secondary' : ''); button.type = 'button'; button.onclick = () => action(handler); parent.append(button); return button; }
   async function queue() {
-    const [rows, dashboard, delivery] = await Promise.all([call('presentationReviewQueue',token),call('feedbackDashboard',token),call('feedbackDeliveryStatus',token)]);
+    const activeToken = token;
+    let results;
+    try { results = await Promise.all([call('presentationReviewQueue',activeToken),call('feedbackDashboard',activeToken),call('feedbackDeliveryStatus',activeToken)]); }
+    catch (error) { if (token !== activeToken) return; throw error; }
+    if (!activeToken || token !== activeToken) return;
+    const [rows, dashboard, delivery] = results;
     const selectedBooking = $('booking').value;
     $('verification').hidden = true; $('moderation').hidden = false; $('queue').replaceChildren(); $('booking').replaceChildren();
     const placeholder = node('option','Choose a completed presentation'); placeholder.value = ''; $('booking').append(placeholder);
@@ -141,8 +165,14 @@
     }); resize();
   }
   $('send-code').onsubmit=e=>{e.preventDefault();action(async()=>{await call('requestCode',$('email').value);$('send-code').hidden=true;$('verify-code').hidden=false;message('Check your school email for the verification code.');$('code').focus();});};
-  $('verify-code').onsubmit=e=>{e.preventDefault();action(async()=>{const result=await call('verifyCode',$('email').value,$('code').value);token=result.token;await queue();});};
-  $('change-email').onclick=logout; $('sign-out').onclick=logout;
+  $('verify-code').onsubmit=e=>{e.preventDefault();action(async()=>{const result=await call('verifyCode',$('email').value,$('code').value);token=result.token;rememberAuth(result,$('email').value);await queue();});};
+  $('change-email').onclick=()=>logout(); $('sign-out').onclick=()=>logout();
+  if (window.addEventListener) window.addEventListener('storage', event => {
+    if ((event.key !== authKey && event.key !== null) || !token) return;
+    let next;
+    try { next = event.newValue ? JSON.parse(event.newValue) : null; } catch (_) {}
+    if (!next || next.token !== token) logout(false);
+  });
   $('refresh').onclick=()=>action(published); $('refresh-queue').onclick=()=>action(queue);
   $('owner-upload').onsubmit=e=>{e.preventDefault();action(async()=>{
     const f=$('slides').files[0]; if(!f || f.size>10*1024*1024 || !/\.(pdf|ppt|pptx)$/i.test(f.name)) throw new Error('Choose a PDF, PPT or PPTX file no larger than 10 MB.');
@@ -154,7 +184,11 @@
   function resize(){if(embedId && window.top!==window)window.top.postMessage({type:'csw:resize',embedId,height:document.documentElement.scrollHeight},'*');}
   if(live && google.script.url)google.script.url.getLocation(loc=>{embedId=loc.parameter.embedId||'';if(loc.parameter.manage==='1')$('owner-tools').open=true;resize();});
   if(typeof ResizeObserver!=='undefined')new ResizeObserver(resize).observe(document.body);
-  action(published);
+  action(async () => {
+    const saved = live && savedAuth();
+    if (saved) { token = saved.token; $('email').value = saved.email; }
+    await Promise.all([published(), saved ? queue() : Promise.resolve()]);
+  });
 })();
 </script>
 </body>
