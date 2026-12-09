@@ -11,7 +11,7 @@ This branch is a reviewable first iteration. It is not merged or deployed. Devel
 - Uploads (maximum 10 MB) enter private school-owned Drive storage and the owner's review queue. File format checks are not a content-appropriateness review.
 - Only `hcps-joshisr1@henricostudents.org` can review, publish or unpublish. Approval is tied to the actual file hash and booking details. The owner's authorized assistant can inspect every slide and use those same owner controls to approve/publish. Managers and presenters cannot publish.
 - The archive shows only published titles, dates, names and file links. Published files are viewable within the school domain, not public to anyone on the internet. Reflections and email addresses remain private. The existing older presentation embed remains available.
-- Tutoring uses the existing backend: clear request/volunteer choices, eligible course/availability matches, owner approval, private invitations/reminders and accurate attendance minutes. It does not migrate accounts/points to a new server or import old Form responses.
+- Tutoring uses the existing backend: clear request/volunteer choices, up to five preferred dates per request, eligible course/availability matches, owner approval, private invitations/reminders and accurate attendance minutes. The owner chooses one final session date. Students and tutors coordinate where to meet using the partner contact shown after approval; the organizer does not enter or verify a room. It does not migrate accounts/points to a new server or import old Form responses.
 
 ## Local mock preview
 
@@ -20,6 +20,8 @@ node scripts/mock-server.cjs
 ```
 
 Open `http://127.0.0.1:8769/` for the full CSHS website, including its normal navigation and existing meeting slideshow. Open `http://127.0.0.1:8769/__mock` for test controls, fake accounts, a fake inbox with verification codes, sample slides, and links to the website/forms. The clock and mock Google services make the flows repeatable. No Google credentials are used. State is local and disposable. Do not use real student data in the mock preview.
+
+The populated demo includes 4 tutors, 11 tutoring requests/sessions, 7 CS Wednesday bookings, and 3 slide decks (published, awaiting review, and needing changes). There are 17 test identities with varied availability, matchable/unmatched requests, and completed/missed/cancelled history. Expand **LOCAL MOCK ONLY · Demo controls** in the bottom-right corner to choose a test role, then click **Use this account**. This runs the mock verification flow. The helper also links to the mock inbox and the tutoring/signup forms in the same tab. Use **Reset all mock data** on the controls page to restore the starting examples. Resetting or restarting also invalidates old mock sign-ins; choose a test role again afterward.
 
 Unlike a plain static server using the live deployment URL, this server routes Apps Script calls to the actual `.gs` functions with mock services. Permissions, validation, notifications and publication are exercised on the same functions that will run in production.
 
@@ -49,7 +51,7 @@ Both automations are created **paused** in the owner's current chat/Scheduled on
 
 ## Deployment order for a later approved launch
 
-Validation: all **238 automated tests** and syntax checks for **26 script sources** plus the Apps Script manifest pass. The local Chrome walkthrough verified the embedded reflection form, mock email verification, a PDF upload, private staging, owner review and publication into the archive. It also verified tutoring matching/approval and recording 20 actual minutes from a 30-minute scheduled session (0.33 hours in history). Reflection and tutoring layouts were inspected at 390-pixel width. Additional browser checks verified presenter and owner sessions survive refresh, sign-out remains signed out after refresh, and full-site navigation works. Automated tests cover group signup, separate recipients, PowerPoint validation, authorization and failure paths. These checks do not establish real Google delivery or school Drive access.
+Validation: all **254 automated tests** and syntax checks for **26 script sources** plus the Apps Script manifest pass. The local Chrome walkthrough verified the embedded reflection form, mock email verification, a PDF upload, private staging, owner review and publication into the archive. It also verified tutoring matching/approval and recording 20 actual minutes from a 30-minute scheduled session (0.33 hours in history). Reflection and tutoring layouts were inspected at 390-pixel width. Additional browser checks verified presenter and owner sessions survive refresh, sign-out remains signed out after refresh, and full-site navigation works. Automated tests cover group signup, separate recipients, PowerPoint validation, authorization and failure paths. These checks do not establish real Google delivery or school Drive access.
 
 1. Review the diff and mock results. Preserve existing reservations, Form responses, calendars, private properties and permissions.
 2. Back up the existing school Apps Script source. It currently combines core `.gs` files into Code.gs: replace the matching functions without duplicating them. Include `Feedback.gs`, `Schoology.gs`, the updated tutoring/core/notification files and all HTML views (`Widget`, `Calendar`, `TutoringPage`, `FeedbackPage`, `Archive`, `SchoologyReminder`).
@@ -65,5 +67,5 @@ Validation: all **238 automated tests** and syntax checks for **26 script source
 - Google mail/file quotas and school sharing policies still apply. Ambiguous mail outcomes are shown for owner review instead of blindly resent.
 - The shared Apps Script property store is bounded; private archival will eventually be needed. Upload bytes are in Drive, not script properties.
 - Presenters' contact emails are entered by the verified submitter. Each presenter must verify their own email to read/submit their reflection.
-- Tutoring checks participants known to this system, not everyone's personal calendar. The owner still confirms school days, bell times and room availability. Points follow the existing CSHS process.
+- Tutoring checks participants known to this system, not everyone's personal calendar. The owner still confirms school days and bell times; participants arrange their own meeting location. Points follow the existing CSHS process.
 - A content review requires seeing the actual deck. MIME checks alone never authorize automatic publication.

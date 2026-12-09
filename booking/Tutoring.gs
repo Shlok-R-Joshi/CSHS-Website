@@ -77,6 +77,22 @@ function tutoringDay_(date) {
     );
   return day.getUTCDay();
 }
+function tutoringPreferredDates_(values, availability) {
+  if (!Array.isArray(values) || !values.length || values.length > 5)
+    throw new Error("Choose one to five preferred dates.");
+  var dates = [];
+  values.forEach(function (date) {
+    var day = tutoringDay_(date);
+    if (!availability.some(function (slot) { return Number(slot.split(":")[0]) === day; }))
+      throw new Error("Every preferred date must match a day in your weekly availability.");
+    if (dates.indexOf(date) < 0) dates.push(date);
+  });
+  return dates;
+}
+function tutoringRequestedDates_(r) {
+  return Array.isArray(r.requestedDates) && r.requestedDates.length
+    ? r.requestedDates : r.requestedDate ? [r.requestedDate] : [];
+}
 function tutoringQueue_(r, key, to, name, subject, body) {
   r.mail = r.mail || {};
   if (!r.mail[key])
@@ -100,6 +116,7 @@ function tutoringNote_(r, action) {
       r.email +
       ")\n" +
       (r.course || r.courses.join(", ")) +
+      (r.kind === "request" ? "\n" + (r.date ? "Session date: " + r.date : "Preferred dates: " + tutoringRequestedDates_(r).join(", ")) : "") +
       "\n\nOpen the tutoring dashboard: " +
       (typeof ScriptApp !== "undefined" && ScriptApp.getService
         ? ScriptApp.getService().getUrl() + "?view=tutoring"
@@ -177,14 +194,8 @@ function tutoringSubmit(input) {
     } else {
       r.course = tutoringCourse_(input.course);
       r.details = clean_(input.details, "topics or questions", 1000, true);
-      tutoringDay_(input.date);
-      r.requestedDate = input.date;
-      if (
-        !r.availability.some(function (a) {
-          return Number(a.split(":")[0]) === tutoringDay_(input.date);
-        })
-      )
-        throw new Error("Your requested date must match an available day.");
+      r.requestedDates = tutoringPreferredDates_(input.dates === undefined ? [input.date] : input.dates, r.availability);
+      r.requestedDate = r.requestedDates[0]; // Retain compatibility with older records and clients.
     }
     tutoringQueue_(
       r,
@@ -200,9 +211,10 @@ function tutoringSubmit(input) {
             ". Matching depends on demand. Tutors earn 1 service point per hour."
         : "Your request for " +
             r.course +
-            " on " +
-            r.requestedDate +
-            " has been submitted. It is awaiting a tutor match and organizer approval. No session is booked yet.",
+            " has been submitted. Preferred " +
+            (r.requestedDates.length === 1 ? "date: " : "dates: ") +
+            r.requestedDates.join(", ") +
+            ". These are options for one session. It is awaiting a tutor match and organizer approval. No session is booked yet.",
     );
     tutoringNote_(
       r,
@@ -254,7 +266,8 @@ function tutoringApprove(input) {
       // Only an identical approval is a retry; changed details must not appear to have saved.
       if (r.tutorId !== input.tutorId || r.date !== input.date ||
           String(r.period) !== String(input.period) || r.start !== input.start ||
-          r.end !== input.end || r.room !== String(input.room || "").trim())
+          r.end !== input.end ||
+          (r.room && input.room !== undefined && r.room !== String(input.room || "").trim()))
         throw new Error("This session is already approved with different details. Refresh the dashboard; cancel it before arranging a replacement.");
       return { status: r.status, invitation: r.inviteStatus };
     }
@@ -281,7 +294,7 @@ function tutoringApprove(input) {
       throw new Error("Both people must be available for this day and period.");
     if (input.schoolDayConfirmed !== true)
       throw new Error(
-        "Confirm the school day, bell times and room before approving.",
+        "Confirm the school day and bell times before approving.",
       );
     if (
       !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.start || "") ||
@@ -292,7 +305,6 @@ function tutoringApprove(input) {
       end = at_(input.date, input.end);
     if (start <= new Date() || end <= start || end - start > 7200000)
       throw new Error("Choose a future session lasting up to two hours.");
-    var room = clean_(input.room, "room", 80);
     var conflict = tutoringRecords_().some(function (other) {
       return (
         other.kind === "request" &&
@@ -333,7 +345,9 @@ function tutoringApprove(input) {
     r.period = Number(period);
     r.start = input.start;
     r.end = input.end;
-    r.room = room;
+    // New matches leave the meeting place to the participants. Old approved
+    // records keep their recorded room and remain readable/retryable.
+    delete r.room;
     r.calendarId = c.inviteCalendarId;
     r.inviteStatus = "pending";
     r.approvedAt = new Date().toISOString();
@@ -367,12 +381,13 @@ function tutoringDetails_(r) {
     r.start +
     "–" +
     r.end +
-    " Eastern\nRoom: " +
-    r.room +
+    " Eastern\n" +
+    (r.room ? "Previously recorded meeting place: " + r.room + "\n" : "") +
+    "Meeting place: email each other to agree where to meet before the session." +
     "\nStudent: " +
-    r.name +
+    r.name + " (" + r.email + ")" +
     "\nTutor: " +
-    r.tutorName +
+    r.tutorName + " (" + r.tutorEmail + ")" +
     "\n\nTopics:\n" +
     r.details
   );
@@ -485,7 +500,7 @@ function tutoringInvite_(r) {
         {
           id: id,
           summary: "CS Tutoring: " + r.course,
-          location: r.room,
+          location: r.room || "",
           description:
             tutoringDetails_(r) + "\n\nChanges: email " + organizerEmail_(),
           visibility: "private",

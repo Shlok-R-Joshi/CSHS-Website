@@ -239,7 +239,7 @@
       <ol class="muted" aria-label="How tutoring works">
         <li>Verify your school email and choose Get help or Become a tutor.</li>
         <li>Tell us your course and availability. Shlok matches students and tutors.</li>
-        <li>Wait for an approval email with the time and room before attending.</li>
+        <li>Wait for an approval email, then contact your partner to agree where to meet.</li>
       </ol>
       <div id="message" role="status" aria-live="polite"></div>
       <section id="verification">
@@ -288,7 +288,7 @@
         <section id="help" class="page">
           <h2>Request tutoring</h2>
           <p class="muted">
-            Request a session below. Your preferred date is not a reservation;
+            Request one session below. Your preferred dates are options, not reservations;
             we’ll email both people after a tutor is matched and the session is approved.
           </p>
           <form id="help-form">
@@ -311,9 +311,13 @@
                 required
               ></textarea>
             </label>
-            <label
-              >Preferred date<input name="date" type="date" required
-            /></label>
+            <fieldset>
+              <legend>Preferred date or dates</legend>
+              <p class="muted">Choose up to five dates that work for this session. Each date must match your weekly availability below.</p>
+              <label>Preferred date<input name="date" type="date" required /></label>
+              <div id="extra-preferred-dates"></div>
+              <button id="add-preferred-date" type="button">Add another date</button>
+            </fieldset>
             <fieldset>
               <legend>When are you available? Choose every time that works.</legend>
               <div class="availability" id="student-times"></div>
@@ -416,6 +420,45 @@
           let authEpoch = 0, draftEmail = "";
           let requestId = crypto.randomUUID(),
             tutorId = crypto.randomUUID();
+          let extraPreferredDates = [];
+          function updateDateButtons() {
+            $("add-preferred-date").disabled = busy || extraPreferredDates.length >= 4;
+          }
+          function updateDateBounds() {
+            const minimum = model.schoolYear && model.schoolYear.firstDay > schoolToday()
+              ? model.schoolYear.firstDay : schoolToday();
+            [$("help-form").elements.date, ...extraPreferredDates.map((entry) => entry.input)].forEach((input) => {
+              input.min = minimum;
+              if (model.schoolYear) input.max = model.schoolYear.lastDay;
+            });
+          }
+          function resetPreferredDates() {
+            extraPreferredDates = [];
+            $("extra-preferred-dates").replaceChildren();
+            updateDateButtons();
+          }
+          function addPreferredDate() {
+            if (busy || extraPreferredDates.length >= 4) return;
+            const row = element("div", undefined, "row"), label = element("label", "Another preferred date"),
+              input = element("input"), remove = element("button", "Remove date");
+            input.type = "date"; input.required = true;
+            label.append(input);
+            remove.type = "button";
+            const entry = { row, input };
+            remove.onclick = () => {
+              if (busy) return;
+              extraPreferredDates = extraPreferredDates.filter((item) => item !== entry);
+              row.remove(); updateDateButtons();
+            };
+            row.append(label, remove);
+            extraPreferredDates.push(entry);
+            $("extra-preferred-dates").append(row);
+            updateDateBounds(); updateDateButtons();
+          }
+          function preferredDates(r) {
+            return Array.isArray(r.requestedDates) && r.requestedDates.length
+              ? r.requestedDates : r.requestedDate ? [r.requestedDate] : [];
+          }
           function forgetSession() {
             try { sessionStorage.removeItem(sessionKey); } catch (_) {}
           }
@@ -444,6 +487,7 @@
           }
           function resetDrafts() {
             $("help-form").reset(); $("tutor-form").reset();
+            resetPreferredDates();
             requestId = crypto.randomUUID(); tutorId = crypto.randomUUID();
             draftEmail = "";
           }
@@ -553,6 +597,7 @@
                 document
                   .querySelectorAll("button")
                   .forEach((b) => (b.disabled = false));
+                updateDateButtons();
               }
             }
           }
@@ -602,7 +647,8 @@
                 id: crypto.randomUUID(),
                 email: "demo-owner@henricostudents.org",
                 status: input.kind === "tutor" ? "active" : "pending",
-                requestedDate: input.date,
+                requestedDates: input.dates || [input.date],
+                requestedDate: (input.dates || [input.date])[0],
                 mail: [],
               };
               demoRecords.push(r);
@@ -686,11 +732,7 @@
             model = next;
             $("admin-tab").hidden = !model.role;
             $("signed-in").textContent = model.email;
-            if (model.schoolYear) {
-              $("help-form").elements.date.min =
-                model.schoolYear.firstDay > schoolToday() ? model.schoolYear.firstDay : schoolToday();
-              $("help-form").elements.date.max = model.schoolYear.lastDay;
-            }
+            updateDateBounds();
             render();
             return true;
           }
@@ -754,7 +796,7 @@
                 "p",
                 r.kind === "tutor"
                   ? r.courses.join(", ")
-                  : r.name + " · " + (r.date || r.requestedDate),
+                  : r.name + " · " + (r.date || preferredDates(r).join(", ")),
               ),
             );
             if (r.start && r.end)
@@ -764,12 +806,26 @@
                   r.start +
                     "–" +
                     r.end +
-                    " Eastern · " +
-                    r.room +
-                    " · Tutor: " +
+                    " Eastern · Tutor: " +
                     r.tutorName,
                 ),
               );
+            if (r.tutorEmail) {
+              if (r.room)
+                box.append(element("p", "Previously recorded meeting place: " + r.room, "muted"));
+              if (r.status === "approved")
+                box.append(element("p", "Email each other to agree where to meet before the session."));
+              [
+                { label: "Email student", email: r.email },
+                { label: "Email tutor", email: r.tutorEmail },
+              ].filter((person) => admin || person.email !== model.email).forEach((person) => {
+                const contact = element("a", person.label + ": " + person.email);
+                contact.href = "mailto:" + person.email + "?subject=" + encodeURIComponent("CS tutoring on " + r.date);
+                const contactLine = element("p");
+                contactLine.append(contact);
+                box.append(contactLine);
+              });
+            }
             if (r.status === "pending")
               box.append(element("p", "No session is booked yet. We’ll email you after a match is approved.", "muted"));
             if (r.status === "active")
@@ -792,6 +848,7 @@
               r.email +
                 "\n" +
                 (r.details || "") +
+                (r.kind === "request" ? "\n\nPreferred dates: " + preferredDates(r).join(", ") : "") +
                 "\n\nAvailability: " +
                 availability(r),
             );
@@ -809,7 +866,7 @@
                 "&body=" + encodeURIComponent(
                   "Name: " + r.name + "\nSignup: " + r.id +
                   "\nCourse: " + (r.course || r.courses.join(", ")) +
-                  "\nDate: " + (r.date || r.requestedDate || "Tutor registration") +
+                  "\nDate(s): " + (r.date || preferredDates(r).join(", ") || "Tutor registration") +
                   "\n\nRequested changes: "
                 );
               box.append(changes, element("p", "Opens an email to Shlok. Send your requested changes; your signup stays unchanged until they are processed.", "muted"));
@@ -936,7 +993,7 @@
               "Session date",
               "date",
               "date",
-              r.requestedDate,
+              preferredDates(r).find((date) => date >= schoolToday()) || r.requestedDate,
             );
             dateInput.min = schoolToday();
             if (model.schoolYear) dateInput.max = model.schoolYear.lastDay;
@@ -958,10 +1015,19 @@
             }
             tutor.onchange = updatePeriods;
             dateInput.onchange = updatePeriods;
+            f.append(element("p", "Preferred dates: " + preferredDates(r).join(", ") + ". Choose a suggestion or arrange another date with the student.", "muted"));
+            const suggestions = element("div", undefined, "row");
+            preferredDates(r).forEach((date) => {
+              const choose = element("button", "Use " + date);
+              choose.type = "button";
+              choose.onclick = () => { dateInput.value = date; updatePeriods(); };
+              suggestions.append(choose);
+            });
+            f.append(suggestions);
             updatePeriods();
             field("Start time (Eastern)", "time", "start");
             field("End time (Eastern)", "time", "end");
-            field("Room", "text", "room");
+            f.append(element("p", "Both participants receive each other’s school email and arrange where to meet.", "muted"));
             const label = element("label", undefined, "choice"),
               check = element("input");
             check.type = "checkbox";
@@ -969,7 +1035,7 @@
             label.append(
               check,
               document.createTextNode(
-                "I checked the school calendar, bell times, and room availability.",
+                "I checked the school calendar and bell times.",
               ),
             );
             f.append(label);
@@ -1043,9 +1109,8 @@
             l.append(i, document.createTextNode(c));
             $("tutor-courses").append(l);
           });
-          $("help-form").elements.date.min = new Intl.DateTimeFormat("en-CA", {
-            timeZone: "America/New_York",
-          }).format(new Date());
+          updateDateBounds();
+          $("add-preferred-date").onclick = addPreferredDate;
           $("send-code").onsubmit = (e) => {
             e.preventDefault();
             action(async () => {
@@ -1078,8 +1143,11 @@
               const availability = selected("student-times");
               if (!availability.length)
                 throw new Error("Choose your availability.");
+              const dates = [...new Set([data.date, ...extraPreferredDates.map((entry) => entry.input.value)])];
+              if (dates.some((date) => !date)) throw new Error("Fill in each preferred date or remove the extra date.");
               await call("tutoringSubmit", {
                 ...data,
+                dates,
                 course: data.course,
                 availability,
                 kind: "request",
@@ -1088,6 +1156,7 @@
               });
               requestId = crypto.randomUUID();
               e.target.reset();
+              resetPreferredDates();
               await refreshAfterSubmission(
                 "Request submitted. Wait for an approval email before attending.",
               );

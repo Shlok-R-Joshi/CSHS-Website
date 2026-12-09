@@ -7,6 +7,7 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 const harness = require('../tests/helpers/booking-harness.cjs');
 const { installMockServices, pdfFixture, pptxFixture } = require('../tests/helpers/mock-services.cjs');
+const { EXTRA_IDENTITIES, populateDemo } = require('./mock-fixtures.cjs');
 const ROOT = path.resolve(__dirname, '..');
 const NOW = '2026-12-09T18:05:00.000Z';
 const MAX_BODY = 15 * 1024 * 1024;
@@ -26,6 +27,7 @@ const IDENTITIES = {
   copresenter: 'mock-copresenter@henricostudents.org', student: 'mock-student@henricostudents.org',
   tutor: 'mock-tutor@henricostudents.org', manager: 'mock-manager@henricostudents.org',
   viewer: 'mock-viewer@henricostudents.org', outsider: 'mock-new-student@henricostudents.org',
+  ...EXTRA_IDENTITIES,
 };
 function seedState(origin) {
   const h = harness(), services = installMockServices(h, { origin: origin + '/mock-app' });
@@ -51,18 +53,26 @@ function seedState(origin) {
   h.c.organizerApproveBooking(h.owner(), upcoming.id);
   const availability = Array.from({ length: 5 }, (_, day) => [0, 1, 2, 3].map(period => `${day + 1}:${period}`)).flat();
   const tutor = h.c.tutoringSubmit({ kind: 'tutor', token: h.login(IDENTITIES.tutor), requestId: crypto.randomUUID(),
-    name: 'Mock Tutor', courses: ['AP Computer Science A'], completed: true, availability });
+    name: 'Alex Kim (demo)', courses: ['AP Computer Science A'], completed: true, availability });
   const studentToken = h.login(IDENTITIES.student);
   function request(date, details) { return h.c.tutoringSubmit({ kind: 'request', token: studentToken,
-    requestId: crypto.randomUUID(), name: 'Mock Student', course: 'AP Computer Science A', details, date, availability }); }
+    requestId: crypto.randomUUID(), name: 'Jamie Wilson (demo)', course: 'AP Computer Science A', details, date, availability }); }
   const attendance = request('2026-12-08', 'MOCK: Review arrays and loop boundaries.');
   h.c.tutoringApprove({ token: h.owner(), id: attendance.id, tutorId: tutor.id, date: '2026-12-08',
-    period: '0', start: '11:55', end: '12:25', room: 'MOCK SC2', schoolDayConfirmed: true });
+    period: '0', start: '11:55', end: '12:25', schoolDayConfirmed: true });
   const pending = request('2026-12-10', 'MOCK: Practice recursive methods.\nBring a short example.');
   h.c.setupPresentationFeedback(); h.c.enablePresentationFeedback();
-  h.setTime(NOW); h.cache.clear(); h.mail.length = 0;
-  h.c.runPresentationFeedback_();
-  return { h, services, ids: { completed: completed.id, upcoming: upcoming.id, tutor: tutor.id, attendance: attendance.id, pending: pending.id } };
+  const examples = populateDemo(h, IDENTITIES, NOW);
+  // Keep a useful starter inbox instead of every historical fixture-creation notice.
+  const upcomingRecipients = [IDENTITIES.principlesStudent, IDENTITIES.principlesTutor, IDENTITIES.appStudent, IDENTITIES.appTutor];
+  const starterMail = h.mail.filter(args => {
+    const message = typeof args[0] === 'object' ? args[0] : { to: args[0], subject: args[1] };
+    return String(message.subject || '').endsWith('Tutoring session approved') && upcomingRecipients.includes(message.to);
+  });
+  h.mail.splice(0, h.mail.length, ...starterMail);
+  h.setTime(NOW); h.cache.clear();
+  h.c.runEmailReminders();
+  return { h, services, ids: { completed: completed.id, upcoming: upcoming.id, tutor: tutor.id, attendance: attendance.id, pending: pending.id, ...examples } };
 }
 function escape(value) { return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]); }
 function page(title, body) {
@@ -140,7 +150,7 @@ function createMockServer(options = {}) {
       if (route === '/js/csw-booking-config.js') return send(response, 200,
         "window.CSW_BOOKING={mockMode:true,webAppUrl:location.origin+'/mock-app',feedbackEnabled:true,archiveEnabled:true,tutoringEnabled:true,calendarId:''};", 'text/javascript; charset=utf-8');
       if (route === '/__mock' || route === '/__mock/') {
-        return send(response, 200, page('CSHS first iteration preview', `<p>Frozen clock: <strong>${escape(snapshot().now)}</strong> (Wednesday, Dec 9, 1:05 PM Eastern).</p><nav><a href="/">Full CSHS website</a><a href="/html/CSW.html">Website signup</a><a href="/mock-app">Signup app</a><a href="/html/csw-feedback.html?booking=${state.ids.completed}">Presenter reflection</a><a href="/html/CSW.html#cs-wednesday">Presentations archive</a><a href="/html/tutoring.html">Tutoring</a><a href="/mock-app?view=calendar">CS Wednesday calendar</a><a href="/mock-app?view=reminder">Schoology draft</a></nav><section><h2>Test identities</h2><p>Use one of these emails in the real form, then read its verification code in the <a href="/__mock/inbox" target="_blank">mock inbox</a>. Each identity has real backend permissions; the owner alone approves bookings and publishes slides.</p><table><tr><th>Role</th><th>Email</th></tr>${Object.entries(IDENTITIES).map(([role, email]) => `<tr><td>${role}</td><td><code>${email}</code></td></tr>`).join('')}</table></section><section><h2>Seeded scenarios</h2><p>Today’s completed presentation has two presenters, each with a 1 PM survey email. Next Wednesday has an approved presentation. Tutoring has an active tutor, a pending request, and an approved past session needing attendance.</p><p>Upload examples: <a href="/__mock/fixtures/mock-slides.pdf" download>PDF slides</a> · <a href="/__mock/fixtures/mock-slides.pptx" download>PowerPoint slides</a>.</p><p>Upload a deck as a presenter, verify it stays out of the archive, then verify the owner can review every slide and publish it. The mock archive uses local file URLs.</p></section><section><h2>Local controls</h2><button data-action="tick">Run reminder tick</button><button data-action="advance">Advance clock one hour</button><button data-action="reset">Reset all mock data</button><p id="result" role="status"></p></section><script>document.querySelectorAll('[data-action]').forEach(b=>b.onclick=async()=>{if(b.dataset.action==='reset'&&!confirm('Erase all local mock changes?'))return;b.disabled=true;try{const r=await fetch('/__mock/'+b.dataset.action,{method:'POST',headers:{'Content-Type':'application/json','X-CSHS-Mock':'1'},body:JSON.stringify({minutes:60})});document.getElementById('result').textContent=JSON.stringify(await r.json());if(b.dataset.action!=='tick')location.reload();}finally{b.disabled=false;}});</script>`));
+        return send(response, 200, page('CSHS first iteration preview', `<p>Frozen clock: <strong>${escape(snapshot().now)}</strong> (Wednesday, Dec 9, 1:05 PM Eastern).</p><nav><a href="/">Full CSHS website</a><a href="/html/CSW.html">Website signup</a><a href="/mock-app">Signup app</a><a href="/html/csw-feedback.html?booking=${state.ids.completed}">Presenter reflection</a><a href="/html/CSW.html#cs-wednesday">Presentations archive</a><a href="/html/tutoring.html">Tutoring</a><a href="/mock-app?view=calendar">CS Wednesday calendar</a><a href="/mock-app?view=reminder">Schoology draft</a></nav><section><h2>Test identities</h2><p>Use one of these emails in the real form, then read its verification code in the <a href="/__mock/inbox" target="_blank">mock inbox</a>. Each identity has real backend permissions; the owner alone approves bookings and publishes slides.</p><table><tr><th>Role</th><th>Email</th></tr>${Object.entries(IDENTITIES).map(([role, email]) => `<tr><td>${role}</td><td><code>${email}</code></td></tr>`).join('')}</table></section><section><h2>Seeded scenarios</h2><p><strong>Tutoring:</strong> Four tutors cover all four courses. Eleven requests include five needing a match (one without shared availability), two upcoming sessions, one needing attendance, and completed, missed, and cancelled examples. Avery lists two preferred dates and Riley lists three, so you can try choosing an alternative date when matching.</p><p><strong>CS Wednesdays:</strong> Today has two presenters with untouched reflections and 1 PM survey emails. Dec 16 and Jan 13 are approved; Jan 6 awaits approval. Three older presentations show published slides, a deck awaiting review, and a revision request.</p><p>Upload examples: <a href="/__mock/fixtures/mock-slides.pdf" download>PDF slides</a> · <a href="/__mock/fixtures/mock-slides.pptx" download>PowerPoint slides</a>.</p><p>Try owner for matching, attendance and slide review; student for Jamie’s pending request and attendance; tutor for Alex’s assignments; principlesStudent or appStudent for an upcoming session; unmatchedStudent for a request with no shared availability; historyStudent for completed/missed/cancelled history; archivePresenter for saved reflections and the slide revision request. The main presenter and copresenter accounts still have today’s reflection to complete. All scenario names and records are fictional; the owner account address identifies your local test role. All file links and messages stay local.</p></section><section><h2>Local controls</h2><button data-action="tick">Run reminder tick</button><button data-action="advance">Advance clock one hour</button><button data-action="reset">Reset all mock data</button><p id="result" role="status"></p></section><script>document.querySelectorAll('[data-action]').forEach(b=>b.onclick=async()=>{if(b.dataset.action==='reset'&&!confirm('Erase all local mock changes?'))return;b.disabled=true;try{const r=await fetch('/__mock/'+b.dataset.action,{method:'POST',headers:{'Content-Type':'application/json','X-CSHS-Mock':'1'},body:JSON.stringify({minutes:60})});document.getElementById('result').textContent=JSON.stringify(await r.json());if(b.dataset.action!=='tick')location.reload();}finally{b.disabled=false;}});</script>`));
       }
       if (route === '/__mock/inbox') return send(response, 200, page('Mock inbox', `<p>Only test messages generated by the real handlers appear here. Refresh after requesting a code.</p><button onclick="location.reload()">Refresh inbox</button>${snapshot().mail.slice().reverse().map(m => `<article><strong>${escape(m.subject)}</strong><p>To: ${escape(m.to)}</p><pre>${escape(m.body)}</pre></article>`).join('') || '<p>No messages yet.</p>'}`));
       if (route === '/__mock/storage') return send(response, 200, page('Mock uploads', `<p>This test-only inspector can see private uploads; normal students only see their own submissions and published archive entries.</p>${snapshot().files.map(f => `<article><a href="${f.url}">${escape(f.name)}</a><p>${f.bytes} bytes · ${escape(f.access)}</p></article>`).join('') || '<p>No files uploaded yet.</p>'}`));

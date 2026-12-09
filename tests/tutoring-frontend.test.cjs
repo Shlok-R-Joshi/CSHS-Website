@@ -191,6 +191,49 @@ test("course starts unselected and an empty choice cannot submit", async () => {
   assert.equal(h.calls.length, 0);
 });
 
+test("students can add and remove preferred dates with a five-date limit and retain them after failed submission", async () => {
+  const h = app();
+  const dates = ["2026-10-16", "2026-10-19", "2026-10-20", "2026-10-21"];
+  for (const date of dates) {
+    h.get("add-preferred-date").onclick();
+    h.get("extra-preferred-dates").children.at(-1).querySelectorAll("*").find(e => e.tag === "input").value = date;
+  }
+  assert.equal(h.get("add-preferred-date").disabled, true);
+  h.get("add-preferred-date").onclick();
+  assert.equal(h.get("extra-preferred-dates").children.length, 4);
+  h.get("extra-preferred-dates").children[1].querySelectorAll("*").find(e => e.textContent === "Remove date").onclick();
+  assert.equal(h.get("add-preferred-date").disabled, false);
+  h.replies.tutoringSubmit = [new Error("Network unavailable"), { id: "saved", status: "pending" }];
+  h.replies.tutoringDashboard = [{ email: "student@henricostudents.org", role: "", records: [] }];
+  await h.submit("help-form");
+  const first = h.calls.find(c => c.method === "tutoringSubmit");
+  assert.deepEqual(Array.from(first.args[0].dates), ["2026-10-15", "2026-10-16", "2026-10-20", "2026-10-21"]);
+  assert.equal(h.get("extra-preferred-dates").children.filter(row => !row.removed).length, 3);
+  await h.submit("help-form");
+  assert.equal(h.get("extra-preferred-dates").children.length, 0);
+  assert.equal(h.get("add-preferred-date").disabled, false);
+});
+
+test("blank extra dates block submission until completed or removed", async () => {
+  const h = app();
+  h.get("add-preferred-date").onclick();
+  await h.submit("help-form");
+  assert.equal(h.calls.length, 0);
+  assert.match(h.get("message").textContent, /Fill in each preferred date or remove/);
+});
+
+test("new extra date inputs use the same school-year bounds as the first date", async () => {
+  const h = app();
+  await signIn(h, {
+    email: "student@henricostudents.org", role: "", records: [], now: "2026-10-01T16:00:00Z",
+    schoolYear: { firstDay: "2026-08-26", lastDay: "2027-06-04" },
+  });
+  h.get("add-preferred-date").onclick();
+  const input = h.get("extra-preferred-dates").querySelectorAll("*").find(e => e.tag === "input");
+  assert.equal(input.min, "2026-10-01");
+  assert.equal(input.max, "2027-06-04");
+});
+
 test("active signups offer a change-request email without editing the reservation", async () => {
   const h = app();
   h.replies.tutoringSubmit = [{ id: "saved", status: "pending" }];
@@ -260,6 +303,47 @@ test("matching offers only tutors with an eligible course and shared availabilit
   assert.match(select.children[0].textContent, /Wednesday A lunch/);
   const period = h.all.find(e => e.name === "period");
   assert.deepEqual(period.children.map(e => String(e.value)), ["0"]);
+  assert(!h.all.some(e => e.name === "room"), "approval no longer asks the organizer to assign a room");
+});
+
+test("owner sees every preferred date and selecting a suggestion updates the final date and shared periods", async () => {
+  const h = app();
+  h.get("filter").value = "pending";
+  await signIn(h, {
+    email: "owner@henricostudents.org", role: "owner", now: "2026-10-01T16:00:00Z", records: [
+      session({ status: "pending", date: undefined, start: undefined, end: undefined,
+        requestedDates: ["2026-10-07", "2026-10-08"], availability: ["3:0", "4:1"] }),
+      { id: "tutor", kind: "tutor", status: "active", name: "Tutor", email: "tutor@henricostudents.org",
+        courses: ["AP Computer Science A"], availability: ["3:0", "4:1"], mail: [] },
+    ],
+  });
+  const text = h.get("admin-list").querySelectorAll("*").map(e => e.textContent).join("\n");
+  assert.match(text, /Preferred dates: 2026-10-07, 2026-10-08/);
+  h.all.find(e => e.textContent === "Use 2026-10-08").onclick();
+  assert.equal(h.all.find(e => e.name === "date").value, "2026-10-08");
+  assert.deepEqual(h.all.find(e => e.name === "period").children.map(e => String(e.value)), ["1"]);
+});
+
+test("matched participants get a direct email link and meeting-place guidance without an assigned room", async () => {
+  for (const [email, partner, label] of [
+    ["student@henricostudents.org", "tutor@henricostudents.org", "Email tutor"],
+    ["tutor@henricostudents.org", "student@henricostudents.org", "Email student"],
+  ]) {
+    const h = app();
+    await signIn(h, { email, role: "", records: [session({ room: undefined })] });
+    const nodes = h.get("my-list").querySelectorAll("*"), text = nodes.map(e => e.textContent).join("\n");
+    assert.match(text, /Email each other to agree where to meet/);
+    assert.doesNotMatch(text, /undefined|Previously recorded meeting place/);
+    const contact = nodes.find(e => e.textContent === label + ": " + partner);
+    assert.equal(contact.href, "mailto:" + partner + "?subject=CS%20tutoring%20on%202026-10-07");
+  }
+});
+
+test("legacy room information stays visible on existing matched sessions", async () => {
+  const h = app();
+  await signIn(h, { email: "student@henricostudents.org", role: "", records: [session()] });
+  const text = h.get("my-list").querySelectorAll("*").map(e => e.textContent).join("\n");
+  assert.match(text, /Previously recorded meeting place: SC2/);
 });
 
 test("attendance controls appear only for ended sessions and pass actual minutes to the server", async () => {

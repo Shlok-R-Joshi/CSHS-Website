@@ -4,9 +4,11 @@
 
 The first iteration builds on the deployed backend below but has **not** updated the live Apps Script or website. It adds clearer next steps, matching guidance, supported-course validation, checks for every CS Wednesday co-presenter, and partial/missed-session attendance. See [README-FIRST-ITERATION.md](README-FIRST-ITERATION.md) for the isolated mock preview and rollout steps.
 
-Students request help; the owner matches a qualified tutor and confirms the school day, time and room. Both participants are notified only after approval. The dashboard shows when a request is waiting for a match or a calendar invitation is still pending. Courses not supported by tutor registration are directed to the organizer instead of producing unmatchable requests.
+Students request help; the owner matches a tutor by their declared courses and confirms the school day and time. After approval, both participants receive each other’s school email and arrange where to meet themselves. No room is required or assigned for a new match. Previously recorded rooms remain visible for older sessions. The dashboard shows when a request is waiting for a match or a calendar invitation is still pending. Courses not supported by tutor registration are directed to the organizer instead of producing unmatchable requests.
 
 After a session ends, managers/owner can record actual minutes (up to the scheduled duration) or **Not attended**. Missed sessions receive zero hours; repeated attendance actions cannot award hours twice. Recorded hours do not automatically submit points to the existing points system.
+
+Students can suggest one to five preferred dates for a single session. Every date must be a valid school weekday within the school year and match their weekly availability; duplicates are combined. The organizer sees all suggestions and chooses the final session date, or arranges another valid date with the student. Existing single-date requests remain readable. New requests store `requestedDates` plus the first date in the legacy `requestedDate` field; older `{date}` submissions are still accepted.
 
 `tutoringDashboard` includes `now` and `schoolYear` for date bounds and attendance controls. `tutoringClose(token, id, 'complete', {minutes})` records actual time; `'not-attended'` records a missed session. Stored attendance includes actual/scheduled minutes, hours, completion time and actor.
 
@@ -51,7 +53,7 @@ The Google Forms in the CS Tutoring Drive folder remain unchanged. Existing resp
 
 ## Limits and failure handling
 
-- The inherited school schedule only enumerates Wednesday closures. Other weekdays are not automatically certified as school days; the organizer must check the school calendar, bell times, and room before approval. Availability labels do not determine exact bell times.
+- The inherited school schedule only enumerates Wednesday closures. Other weekdays are not automatically certified as school days; the organizer must check the school calendar and bell times before approval. Availability labels do not determine exact bell times. In this review branch, participants arrange the meeting place directly.
 - Only participants known to this system are checked for overlaps. Personal calendars, classmates named in group presentation text, and room bookings are not scanned.
 - One active tutor registration and two open student requests per school email. For changes, cancel/deactivate and resubmit; there is no rescheduling editor in this version.
 - School verification shares the existing cooldowns and Google email quotas. A successful request persists even when mail or Calendar delivery is delayed.

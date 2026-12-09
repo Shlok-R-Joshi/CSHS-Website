@@ -43,7 +43,6 @@ function setup() {
       period: "0",
       start: "11:55",
       end: "12:25",
-      room: "SC2",
       schoolDayConfirmed: true,
     };
   };
@@ -279,6 +278,56 @@ test("only one active tutor registration and two open student requests", () => {
   h.c.tutoringSubmit(h.request());
   assert.throws(() => h.c.tutoringSubmit(h.request()), /two open/);
 });
+
+test("multiple preferred dates are deduplicated, retained in order and acknowledged in receipts", () => {
+  const h = setup(), dates = ["2026-10-08", "2026-10-07", "2026-10-08"];
+  const created = h.c.tutoringSubmit({ ...h.request(), dates });
+  const request = h.c.tutoringRead_(created.id);
+  assert.deepEqual(Array.from(request.requestedDates), ["2026-10-08", "2026-10-07"]);
+  assert.equal(request.requestedDate, "2026-10-08");
+  const receipt = h.mail.map(m => m[0]).find(m => m.to === "student@henricostudents.org");
+  assert.match(receipt.body, /Preferred dates: 2026-10-08, 2026-10-07/);
+  assert.match(receipt.body, /options for one session/);
+  assert.equal(h.invites.size, 0);
+});
+
+test("every preferred date must be valid and available, and invalid lists have no side effects", () => {
+  const h = setup(), before = h.mail.length;
+  for (const dates of [[], null, "2026-10-07", ["2026-10-07", ""],
+    ["2026-10-07", "2026-10-09"], // Friday is not in this student's availability.
+    ["2026-10-07", "2026-10-10"], // Weekend.
+    ["2026-10-07", "2026-11-25"], // Known closure.
+    ["2026-10-07", "2026-01-01"], // Past.
+    ["2026-10-07", "2027-02-30"],
+    ["2026-10-07", "2028-10-07"],
+    ["2026-10-07", "2026-10-08", "2026-10-14", "2026-10-15", "2026-10-21", "2026-10-22"]])
+    assert.throws(() => h.c.tutoringSubmit({ ...h.request(), dates }));
+  assert.equal(h.c.tutoringRecords_().length, 0);
+  assert.equal(h.mail.length, before);
+});
+
+test("legacy single-date submissions and saved records remain usable", () => {
+  const h = setup(), p = h.pair(), request = h.c.tutoringRead_(p.id);
+  assert.deepEqual(Array.from(request.requestedDates), ["2026-10-07"]);
+  delete request.requestedDates;
+  h.c.tutoringSave_(request);
+  assert.deepEqual(Array.from(h.c.tutoringRequestedDates_(request)), ["2026-10-07"]);
+  h.c.tutoringApprove(p);
+  assert.equal(h.c.tutoringRead_(p.id).status, "approved");
+});
+
+test("owner can select a second preference or arrange another mutually available date for one session", () => {
+  for (const date of ["2026-10-08", "2026-10-14"]) {
+    const h = setup(), p = h.pair(), dates = ["2026-10-07", "2026-10-08"];
+    const request = h.c.tutoringSubmit({ ...h.request(), dates });
+    h.c.tutoringApprove({ ...p, id: request.id, date });
+    const approved = h.c.tutoringRead_(request.id);
+    assert.equal(approved.date, date);
+    assert.deepEqual(Array.from(approved.requestedDates), dates);
+    assert.equal(h.invites.size, 1);
+    assert.match([...h.invites.values()][0].description, new RegExp("Date: " + date));
+  }
+});
 test("matching needs course eligibility, availability, school-day confirmation and a future valid time", () => {
   const h = setup(),
     p = h.pair();
@@ -477,15 +526,65 @@ test("unsupported courses cannot create unmatchable student requests or tutor re
   assert.equal(h.mail.length, before);
 });
 
-test("approval retries cannot silently replace a different tutor, time or room", () => {
+test("approval retries cannot silently replace a different tutor or time", () => {
   const h = setup(), p = h.pair();
   h.c.tutoringApprove(p);
   const saved = h.props.get("tutoring:" + p.id), before = h.mail.length;
-  for (const update of [{ start: "12:00" }, { room: "SC4" }, { date: "2026-10-08" }, { tutorId: "different-tutor" }])
+  for (const update of [{ start: "12:00" }, { date: "2026-10-08" }, { tutorId: "different-tutor" }])
     assert.throws(() => h.c.tutoringApprove({ ...p, ...update }), /different details/);
   assert.equal(h.props.get("tutoring:" + p.id), saved);
   assert.equal(h.mail.length, before);
   assert.equal(h.c.tutoringApprove(p).invitation, "sent");
+});
+
+test("new matches need no room and give both participants contact details to arrange where to meet", () => {
+  const h = setup(), p = h.pair();
+  h.c.tutoringApprove(p);
+  assert.equal(h.c.tutoringRead_(p.id).room, undefined);
+  const event = [...h.invites.values()][0];
+  assert.equal(event.location, "");
+  assert.match(event.description, /email each other to agree where to meet/);
+  assert.match(event.description, /Student One \(student@henricostudents.org\)/);
+  assert.match(event.description, /Tutor One \(tutor@henricostudents.org\)/);
+  const approvals = h.mail.map(m => m[0]).filter(m => m.subject?.includes("session approved") && m.to !== h.c.organizerEmail_());
+  assert.equal(approvals.length, 2);
+  for (const message of approvals) {
+    assert.match(message.body, /email each other to agree where to meet/);
+    assert.match(message.body, /student@henricostudents.org/);
+    assert.match(message.body, /tutor@henricostudents.org/);
+    assert.doesNotMatch(message.body, /Room:|undefined/);
+  }
+  h.setTime("2026-10-06T15:55Z");
+  h.c.runTutoringReminders_();
+  const reminders = h.mail.map(m => m[0]).filter(m => m.subject?.includes("Tutoring reminder"));
+  assert.equal(reminders.length, 2);
+  assert(reminders.every(m => m.body.includes("email each other to agree where to meet")));
+});
+
+test("old clients cannot assign a room to new matches", () => {
+  const h = setup(), p = h.pair();
+  h.c.tutoringApprove({ ...p, room: "SC2" });
+  assert.equal(h.c.tutoringRead_(p.id).room, undefined);
+  assert.equal([...h.invites.values()][0].location, "");
+  h.c.tutoringApprove({ ...p, room: "SC2" });
+  assert.equal(h.invites.size, 1);
+});
+
+test("legacy approved rooms remain visible and retries without a room preserve them", () => {
+  const h = setup(), p = h.pair();
+  h.setInviteFailure(true);
+  h.c.tutoringApprove(p);
+  const legacy = h.c.tutoringRead_(p.id);
+  legacy.room = "SC2";
+  h.c.tutoringSave_(legacy);
+  const saved = h.props.get("tutoring:" + p.id);
+  h.c.tutoringApprove(p);
+  assert.equal(h.props.get("tutoring:" + p.id), saved);
+  assert.throws(() => h.c.tutoringApprove({ ...p, room: "SC4" }), /different details/);
+  h.setInviteFailure(false);
+  h.c.runTutoringReminders_();
+  assert.equal([...h.invites.values()][0].location, "SC2");
+  assert.match([...h.invites.values()][0].description, /Previously recorded meeting place: SC2/);
 });
 
 test("partial attendance records actual minutes once and never awards the scheduled duration", () => {
