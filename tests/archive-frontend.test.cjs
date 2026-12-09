@@ -20,7 +20,7 @@ function backend() {
 }
 
 // Exercise the actual archive script against real Apps Script handlers and an in-memory Google environment.
-function page(h, sessionStorage, overrides = {}) {
+function page(h, sessionStorage, overrides = {}, options = {}) {
   const html = fs.readFileSync(path.join(__dirname, '../booking/Archive.html'), 'utf8');
   const elements = new Map(), calls = [], events = {};
   class Element {
@@ -50,7 +50,7 @@ function page(h, sessionStorage, overrides = {}) {
   const window = { google, addEventListener: (name, fn) => { events[name] = fn; } }; window.top = window;
   vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
     window, google, sessionStorage, crypto, Date: h.c.Date, setTimeout, clearTimeout,
-    location: { hostname: '127.0.0.1' },
+    location: { hostname: options.hostname || '127.0.0.1' },
     document: { getElementById: $, createElement: tag => new Element(tag), createTextNode: text => text,
       querySelectorAll: () => [...elements.values()], documentElement: { scrollHeight: 800 }, body: new Element() }
   });
@@ -60,6 +60,63 @@ function page(h, sessionStorage, overrides = {}) {
 function saved(h, email = 'hcps-joshisr1@henricostudents.org') {
   return { token: h.login(email), email, expiresAt: h.c.Date.now() + 1800000 };
 }
+
+function descendants(element) {
+  return [element, ...(element.children || []).flatMap(child => typeof child === 'object' ? descendants(child) : [])];
+}
+function publishedRow(overrides = {}) {
+  return { date: '2026-09-23', topic: 'A mock presentation', presenters: ['Demo Student'],
+    mimeType: 'application/pdf', embedUrl: 'https://drive.google.com/file/d/mock-file_1/preview',
+    previewUrl: 'https://drive.google.com/file/d/mock-file_1/view',
+    downloadUrl: 'https://drive.google.com/uc?export=download&id=mock-file_1', ...overrides };
+}
+
+test('published PDF and PowerPoint presentations render inline accessible viewers without public file buttons', async () => {
+  const rows = [publishedRow(), publishedRow({ topic: 'PowerPoint slides',
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    embedUrl: 'https://drive.google.com/file/d/mock-file_2/preview?resourcekey=0-aBc_123' }),
+    publishedRow({ topic: 'Legacy PowerPoint', mimeType: 'application/vnd.ms-powerpoint',
+      embedUrl: 'https://drive.google.com/file/d/mock-file_3/preview' })];
+  const p = page(backend(), storage(), { publishedPresentations: () => rows }); await pause();
+  const cards = p.$('published').children;
+  assert.equal(cards.length, 3);
+  cards.forEach((card, index) => {
+    const all = descendants(card), frame = all.find(element => element.tag === 'iframe');
+    assert.ok(frame);
+    assert.equal(frame.src, rows[index].embedUrl);
+    assert.equal(frame.title, rows[index].topic + ' — presentation slides');
+    assert.equal(frame.className, 'slide-player');
+    assert.equal(frame.loading, 'lazy');
+    assert.equal(frame.allowFullscreen, true);
+    assert.equal(frame.allow, 'fullscreen');
+    assert.equal(all.some(element => element.tag === 'a'), false);
+  });
+});
+
+test('public archive rejects unsafe or missing embed URLs and restricts local previews to localhost', async () => {
+  const invalid = [undefined, 'javascript:alert(1)', 'https://drive.google.com.evil.example/file/d/x/preview',
+    'https://drive.google.com/file/d/x/view', 'https://docs.google.com/file/d/x/preview',
+    '//drive.google.com/file/d/x/preview', 'https://drive.google.com/file/d/x/preview?redirect=https://example.org',
+    'https://drive.google.com/file/d/x/preview?resourcekey=key&extra=1', '/__mock/preview/x/../y'];
+  const p = page(backend(), storage(), { publishedPresentations: () => invalid.map(embedUrl => publishedRow({ embedUrl })) }); await pause();
+  assert.equal(descendants(p.$('published')).some(element => element.tag === 'iframe'), false);
+  p.$('published').children.forEach(card => assert.ok(descendants(card).some(element => /embedded slides are currently unavailable/.test(element.textContent))));
+  const localRow = publishedRow({ embedUrl: '/__mock/preview/mock-file-1' });
+  const local = page(backend(), storage(), { publishedPresentations: () => [localRow] }); await pause();
+  assert.equal(descendants(local.$('published')).find(element => element.tag === 'iframe').src, localRow.embedUrl);
+  const production = page(backend(), storage(), { publishedPresentations: () => [localRow] }, { hostname: 'script.googleusercontent.com' }); await pause();
+  assert.equal(descendants(production.$('published')).some(element => element.tag === 'iframe'), false);
+});
+
+test('owner review keeps private file actions separate from the published embedded archive', async () => {
+  const h = backend(), row = { ...publishedRow(), id: 'private-submission', status: 'needs_changes',
+    fileName: 'private-slides.pdf', size: 1024, integrityIssue: 'Private review fixture' };
+  const p = page(h, storage(saved(h)), { presentationReviewQueue: () => [row], publishedPresentations: () => [] }); await pause();
+  const review = descendants(p.$('queue'));
+  assert.deepEqual(review.filter(element => element.tag === 'a').map(element => element.textContent), ['Open submitted slides', 'Download for review']);
+  assert.equal(review.some(element => element.tag === 'iframe'), false);
+  assert.equal(descendants(p.$('published')).some(element => element.tag === 'iframe'), false);
+});
 
 test('archive restores owner verification through the real protected APIs without extending expiry', async () => {
   const h = backend(), auth = saved(h), store = storage(auth), p = page(h, store); await pause();

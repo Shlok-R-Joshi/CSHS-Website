@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const harness = require('../tests/helpers/booking-harness.cjs');
 const { installMockServices, pdfFixture, pptxFixture } = require('../tests/helpers/mock-services.cjs');
 const { EXTRA_IDENTITIES, populateDemo } = require('./mock-fixtures.cjs');
+const { mockSlidePreview } = require('./mock-slide-preview.cjs');
 const ROOT = path.resolve(__dirname, '..');
 const NOW = '2026-12-09T18:05:00.000Z';
 const MAX_BODY = 15 * 1024 * 1024;
@@ -100,7 +101,16 @@ function createMockServer(options = {}) {
   function send(response, code, value, type = 'text/html; charset=utf-8', extra = {}) {
     response.writeHead(code, { ...headers, 'Content-Type': type, ...extra }); response.end(value);
   }
-  function json(response, code, value) { send(response, code, JSON.stringify(value), 'application/json; charset=utf-8'); }
+  function json(response, code, value) {
+    const output = JSON.stringify(value, (key, item) => {
+      if (key === 'embedUrl' && typeof item === 'string') {
+        const match = item.match(/^https:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)\/preview(?:\?resourcekey=[A-Za-z0-9_-]+)?$/);
+        if (match && state.services.files.has(match[1])) return '/__mock/preview/' + match[1];
+      }
+      return item;
+    });
+    send(response, code, output, 'application/json; charset=utf-8');
+  }
   function snapshot() {
     return { now: new state.h.c.Date().toISOString(), identities: IDENTITIES, ids: state.ids,
       mail: mailSnapshot(state.h.mail, origin),
@@ -159,6 +169,11 @@ function createMockServer(options = {}) {
       if (route === '/__mock/fixtures/mock-slides.pdf' || route === '/__mock/fixtures/mock-slides.pptx') {
         const pdf = route.endsWith('.pdf');
         return send(response, 200, pdf ? pdfFixture() : pptxFixture(), pdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.presentationml.presentation', { 'Content-Disposition': `attachment; filename="mock-slides.${pdf ? 'pdf' : 'pptx'}"` });
+      }
+      if (route.startsWith('/__mock/preview/')) {
+        const file = state.services.files.get(route.slice('/__mock/preview/'.length));
+        if (!file || file.trashed) return send(response, 404, 'Mock file not found.', 'text/plain');
+        return send(response, 200, mockSlidePreview(file));
       }
       if (route.startsWith('/__mock/files/')) {
         const file = state.services.files.get(route.slice('/__mock/files/'.length));

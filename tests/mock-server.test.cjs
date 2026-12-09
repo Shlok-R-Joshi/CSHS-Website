@@ -144,11 +144,41 @@ test('real reflection upload remains private until only the owner reviews and pu
   assert.equal(preview.snapshot().files.find(row => row.id === file.id).access, 'DOMAIN_WITH_LINK');
   assert.equal(publishedEntry.uploadedBy, undefined); assert.equal(publishedEntry.review, undefined);
   assert.match(publishedEntry.previewUrl, /^\/__mock\/files\//);
+  assert.equal(publishedEntry.embedUrl, '/__mock/preview/' + file.id);
   const bytes = Buffer.from(await (await fetch(origin + publishedEntry.previewUrl)).arrayBuffer());
   assert.deepEqual(bytes, pdfFixture());
   await call('unpublishPresentation', owner, entry.id);
   assert.deepEqual(await call('publishedPresentations'), previousPublished);
   assert.equal(preview.snapshot().files.find(row => row.id === file.id).access, 'PRIVATE');
+});
+
+test('local embedded previews display exact sample PDF and PowerPoint content without faking other uploads', async t => {
+  const { preview, origin, call, login } = await setup(t);
+  const owner = await login(IDENTITIES.owner);
+  const entries = await call('presentationReviewQueue', owner);
+  for (const [mime, text] of [
+    ['application/pdf', 'MOCK CS Wednesday slides'],
+    ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'MOCK CS Wednesday: Local testing only'],
+  ]) {
+    const entry = entries.find(row => row.mimeType === mime);
+    assert.match(entry.embedUrl, /^\/__mock\/preview\/mock-file-\d+$/);
+    const response = await fetch(origin + entry.embedUrl), html = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /text\/html/);
+    assert.match(response.headers.get('content-security-policy'), /default-src 'self'/);
+    assert.ok(html.includes(text));
+    assert.match(html, /<svg viewBox=/);
+    assert.match(html, /Slide 1 of 1/);
+    assert.doesNotMatch(html, /(?:src|href)=["']https?:|Download slides|View PDF/);
+    const file = [...preview.state.services.files.values()].find(file => file.getUrl() === entry.previewUrl);
+    file.bytes = Buffer.from('different uploaded content');
+    const unavailable = await (await fetch(origin + entry.embedUrl)).text();
+    assert.match(unavailable, /Local preview unavailable for this upload/);
+    assert.doesNotMatch(unavailable, /<svg|MOCK CS Wednesday slides|Slide 1 of 1/);
+    file.trashed = true;
+    assert.equal((await fetch(origin + entry.embedUrl)).status, 404);
+  }
+  assert.equal((await fetch(origin + '/__mock/preview/not-a-file')).status, 404);
 });
 
 test('generated PowerPoint upload passes real structure validation and altered files fail review', async t => {

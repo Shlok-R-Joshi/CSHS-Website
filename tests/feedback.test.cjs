@@ -168,6 +168,38 @@ test('owner review is required and public archive never includes private reflect
   assert.equal(h.c.publishedPresentations().length, 1);
 });
 
+test('published PDF and PowerPoint decks use canonical embedded Drive previews without changing school sharing', () => {
+  for (const [bytes, name, mime] of [
+    [pdfFixture(), 'slides.pdf', 'application/pdf'],
+    [pptxFixture(), 'slides.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+  ]) {
+    const h = setup();
+    const entry = h.c.ownerUploadPresentation({ token: h.owner(), bookingId: h.booking.id,
+      requestId: crypto.randomUUID(), file: upload(bytes, name, mime) });
+    const file = [...h.drive.files.values()][0];
+    file.resourceKey = '0-test_resource-key';
+    assert.equal(h.c.publishedPresentations().length, 0);
+    approve(h, entry); h.c.publishPresentation(h.owner(), entry.id, entry.revision);
+    const published = h.c.publishedPresentations()[0];
+    assert.equal(published.embedUrl, 'https://drive.google.com/file/d/' + file.id + '/preview?resourcekey=0-test_resource-key');
+    assert.equal(published.mimeType, mime);
+    assert.equal(file.access, 'DOMAIN_WITH_LINK');
+    assert.equal(published.uploadedBy, undefined);
+    file.resourceKey = null;
+    assert.equal(h.c.publishedPresentations()[0].embedUrl, 'https://drive.google.com/file/d/' + file.id + '/preview');
+    h.c.unpublishPresentation(h.owner(), entry.id);
+    assert.equal(h.c.publishedPresentations().length, 0);
+    assert.equal(file.access, 'PRIVATE');
+  }
+});
+
+test('embedded preview URLs reject malformed Drive identifiers or resource keys', () => {
+  const h = setup();
+  assert.throws(() => h.c.feedbackEmbedUrl_({ getId: () => '../outside' }), /valid Drive preview/);
+  assert.throws(() => h.c.feedbackEmbedUrl_({ getId: () => 'valid-id', getResourceKey: () => 'bad&url=outside' }), /valid Drive preview/);
+  assert.equal(h.c.feedbackEmbedUrl_({ getId: () => 'legacy-file-id' }), 'https://drive.google.com/file/d/legacy-file-id/preview');
+});
+
 test('changes to reviewed bytes or session metadata prevent publication', () => {
   const h = setup(), entry = deck(h), file = [...h.drive.files.values()][0];
   approve(h, entry);

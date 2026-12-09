@@ -47,6 +47,7 @@ function installMockServices(h, options = {}) {
           getBlob() { return blob(this.bytes, this.mimeType, this.name); },
           getSize() { return this.bytes.length; },
           getUrl() { return '/__mock/files/' + this.id; },
+          getResourceKey() { return this.resourceKey || null; },
           getDownloadUrl() { return this.getUrl() + '?download=1'; },
           setTrashed(value) { this.trashed = value; return this; },
           setName(value) { this.name = value; return this; },

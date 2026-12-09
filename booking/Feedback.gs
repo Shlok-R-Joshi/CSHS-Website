@@ -252,13 +252,19 @@ function submitPresenterSlides(input) {
     return { saved: true, bookingId: booking.id, presentationId: entry.id };
   });
 }
+function feedbackEmbedUrl_(file) {
+  var id = String(file.getId()), key = file.getResourceKey ? file.getResourceKey() : null;
+  if (!/^[A-Za-z0-9_-]+$/.test(id) || (key && !/^[A-Za-z0-9_-]+$/.test(String(key))))
+    throw new Error('The presentation does not have a valid Drive preview address.');
+  return 'https://drive.google.com/file/d/' + id + '/preview' + (key ? '?resourcekey=' + key : '');
+}
 function feedbackDeckView_(entry, owner) {
   var file = DriveApp.getFileById(entry.fileId);
   if (file.isTrashed()) throw new Error('The presentation file is in Drive Trash. Restore it before reviewing.');
   var result = {
     id: entry.id, bookingId: entry.bookingId, date: entry.date, topic: entry.topic,
     presenters: entry.presenters.slice(), fileName: entry.fileName, mimeType: entry.mimeType,
-    size: entry.size, previewUrl: file.getUrl(), downloadUrl: file.getDownloadUrl(),
+    size: entry.size, previewUrl: file.getUrl(), embedUrl: feedbackEmbedUrl_(file), downloadUrl: file.getDownloadUrl(),
     publishedAt: entry.publishedAt || null
   };
   if (owner) {
@@ -281,7 +287,7 @@ function presentationReviewQueue(token) {
         size: entry.size, sha256: entry.sha256, revision: entry.revision,
         status: 'unavailable', storedStatus: entry.status, review: entry.review,
         uploadedAt: entry.uploadedAt, uploadedBy: entry.uploadedBy, publishedAt: entry.publishedAt || null,
-        previewUrl: null, downloadUrl: null, unavailable: true,
+        previewUrl: null, embedUrl: null, downloadUrl: null, unavailable: true,
         integrityIssue: 'The file is missing or inaccessible. Restore it in Drive, or unpublish its archive entry.'
       };
     }

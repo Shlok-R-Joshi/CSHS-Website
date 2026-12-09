@@ -13,7 +13,8 @@
     button:disabled { opacity: .5; cursor: wait; } button.secondary { background: #202b3b; }
     input, select, textarea { width: 100%; padding: 11px; background: #121b28; color: white; border: 1px solid #667a97; border-radius: 7px; }
     input[type=checkbox] { width: auto; margin-right: 8px; } label { display: block; margin: 14px 0 7px; }
-    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 18px; }
+    .cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+    .slide-player { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; min-height: 260px; border: 0; border-radius: 8px; background: #0b1018; }
     article, .panel { border: 1px solid #3c4b60; border-radius: 12px; padding: 20px; margin: 16px 0; background: #182231; overflow-wrap: anywhere; }
     .actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 18px; }
     .muted { color: #bbc8dc; } .status { font-weight: 600; } #message { white-space: pre-wrap; color: #ffdb9b; }
@@ -26,7 +27,7 @@
 <body>
 <main>
   <h1>CS Wednesday presentations</h1>
-  <p class="muted">Explore slides from past sessions. Sign in with your school Google account to open a file.</p>
+  <p class="muted">Explore slides from past sessions right here. If a viewer asks you to sign in, use your school Google account and refresh. Slides remain school-only.</p>
   <p id="message" role="status" aria-live="polite"></p>
   <div id="published" class="cards" aria-label="Published presentations"></div>
   <button id="refresh" class="secondary">Refresh presentations</button>
@@ -104,13 +105,30 @@
     if (!/^https:\/\/(drive|docs)\.google\.com\//.test(url || '') && !(location.hostname === '127.0.0.1' && /^\/__mock\/files\//.test(url || ''))) return;
     const a = node('a', text, 'button'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; parent.append(a);
   }
+  function slideViewer(parent, presentation) {
+    // Only the server's canonical Drive preview URL or the isolated local viewer can be embedded.
+    const url = presentation.embedUrl;
+    const googlePreview = /^https:\/\/drive\.google\.com\/file\/d\/[A-Za-z0-9_-]+\/preview(?:\?resourcekey=[A-Za-z0-9_-]+)?$/.test(url || '');
+    const localPreview = location.hostname === '127.0.0.1' && /^\/__mock\/preview\/[A-Za-z0-9_-]+$/.test(url || '');
+    if (!googlePreview && !localPreview) {
+      parent.append(node('p', 'The embedded slides are currently unavailable. Please check back later.', 'notice'));
+      return;
+    }
+    const frame = node('iframe', undefined, 'slide-player');
+    frame.src = url;
+    frame.title = presentation.topic + ' — presentation slides';
+    frame.loading = 'lazy';
+    frame.allow = 'fullscreen';
+    frame.allowFullscreen = true;
+    parent.append(frame);
+  }
   function dateLabel(value) { return new Date(value + 'T12:00:00Z').toLocaleDateString('en-US', { month:'long', day:'numeric', year:'numeric', timeZone:'UTC' }); }
   async function published() {
     const rows = await call('publishedPresentations'); $('published').replaceChildren();
     if (!rows.length) $('published').append(node('p','No presentations have been published here yet.','notice'));
     rows.forEach(r => {
       const card = node('article'); card.append(node('p', dateLabel(r.date), 'muted'), node('h2',r.topic), node('p',(r.presenters || []).join(', ')));
-      const actions = node('div',undefined,'actions'); link(actions, r.mimeType === 'application/pdf' ? 'View PDF' : 'View PowerPoint',r.previewUrl); link(actions,'Download slides',r.downloadUrl); card.append(actions); $('published').append(card);
+      slideViewer(card, r); $('published').append(card);
     }); resize();
   }
   function control(parent, text, handler, secondary) { const button = node('button',text,secondary ? 'secondary' : ''); button.type = 'button'; button.onclick = () => action(handler); parent.append(button); return button; }
