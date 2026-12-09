@@ -160,7 +160,8 @@ function feedbackFolder_() {
 function feedbackDeck_(booking, email, key, upload) {
   var id = digest_(booking.id + ':' + key), old = feedbackRead_('presentation:' + id);
   if (old) {
-    if (old.sha256 !== upload.sha256) throw new Error('That submission was already used for another file.');
+    if (old.sha256 !== upload.sha256 || old.fileName !== upload.name || old.mimeType !== upload.mimeType || old.size !== upload.size)
+      throw new Error('That submission was already used for another file.');
     return old;
   }
   if (feedbackRecords_('presentation:').length >= CSW_FEEDBACK_LIMIT)
@@ -220,14 +221,30 @@ function submitPresentationFeedback(input) {
     }
     var responseKey = feedbackKey_(booking.id, email), old = feedbackRead_(responseKey);
     if (old && old.requestKey !== key) throw new Error('You already submitted feedback for this presentation. Contact the organizer for changes.');
+    if (old) {
+      // The reflection can be saved even when the final retry receipt fails.
+      // Recover that receipt without replacing already-saved answers. Older
+      // records did not store a fingerprint, so reconstruct it from their data.
+      var savedAnswer = {};
+      Object.keys(answer).forEach(function (field) { savedAnswer[field] = old[field]; });
+      var savedDeck = old.presentationId ? feedbackRead_('presentation:' + old.presentationId) : null;
+      var savedFingerprint = old.requestFingerprint || digest_(JSON.stringify(savedAnswer) +
+        (savedDeck ? savedDeck.sha256 + savedDeck.fileName : ''));
+      if (savedFingerprint !== fingerprint)
+        throw new Error('That submission has already been saved. Reload before editing it.');
+      var recovered = { saved: true, bookingId: booking.id, presentationId: old.presentationId || null };
+      feedbackStore_('feedback-request:' + key, { fingerprint: fingerprint, result: recovered });
+      return recovered;
+    }
     if (!old && feedbackRecords_('feedback:').length >= CSW_FEEDBACK_LIMIT)
       throw new Error('Feedback storage needs maintenance. Contact the organizer.');
     if (!upload && !feedbackRecords_('presentation:').some(function (deck) { return deck.bookingId === booking.id; }))
       throw new Error('Please upload your slides. If another presenter already uploaded them, refresh this page.');
     var deck = upload ? feedbackDeck_(booking, email, key, upload) : null;
-    answer.submittedAt = old ? old.submittedAt : new Date().toISOString();
+    answer.submittedAt = new Date().toISOString();
     answer.requestKey = key;
-    answer.presentationId = deck ? deck.id : (old && old.presentationId) || null;
+    answer.requestFingerprint = fingerprint;
+    answer.presentationId = deck ? deck.id : null;
     feedbackStore_(responseKey, answer);
     var result = { saved: true, bookingId: booking.id, presentationId: answer.presentationId };
     feedbackStore_('feedback-request:' + key, { fingerprint: fingerprint, result: result });
@@ -391,6 +408,8 @@ function unpublishPresentation(token, id) {
     feedbackStore_('presentation:' + id, entry);
     var file = DriveApp.getFileById(entry.fileId);
     file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.VIEW);
+    if (file.getSharingAccess() !== DriveApp.Access.PRIVATE || file.getEditors().length || file.getViewers().length)
+      throw new Error('Private access could not be confirmed. The archive entry is hidden; check Drive sharing and retry.');
     entry.status = 'ready_to_publish';
     entry.publishedAt = null;
     feedbackStore_('presentation:' + id, entry);
@@ -420,15 +439,20 @@ function setupPresentationFeedback() {
       props.setProperty('PRESENTATION_FOLDER_ID', folder.getId());
     }
     feedbackFolder_();
-    return 'Private slide storage is configured. Email automation has not been enabled.';
+    return 'Private slide storage is configured. Presenter feedback email automation is ' +
+      (props.getProperty('FEEDBACK_ENABLED') === 'true' ? 'still enabled.' : 'not enabled.');
   });
 }
 function enablePresentationFeedback() {
   requireSchoolOwner_();
-  feedbackFolder_();
-  var props = feedbackProperties_();
-  props.setProperties({ FEEDBACK_ENABLED: 'true', FEEDBACK_START_DATE: dateKey_(new Date()) });
-  return 'Presenter feedback emails enabled from today, after 1 PM Eastern on each approved presentation date.';
+  return locked_(function () {
+    feedbackFolder_();
+    var props = feedbackProperties_(), today = dateKey_(new Date()), start = props.getProperty('FEEDBACK_START_DATE');
+    // Re-running deployment setup must not erase older delivery-status history.
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start || '') || start > today) start = today;
+    props.setProperties({ FEEDBACK_ENABLED: 'true', FEEDBACK_START_DATE: start });
+    return 'Presenter feedback emails enabled from ' + start + ', after 1 PM Eastern on each approved presentation date.';
+  });
 }
 function runPresentationFeedback_() {
   var props = feedbackProperties_();

@@ -23,7 +23,8 @@ function page(options = {}) {
     async event(name) { return this.listeners[name]?.({ preventDefault() {} }); }
   }
   for (const match of html.matchAll(/id="([^"]+)"/g)) elements.set(match[1], new Element(match[1]));
-  let focused = '', verified = 0;
+  let focused = '', verified = 0, finishFileRead;
+  const events = {};
   const calls = [], state = { expired: false, saved: false, loseResponse: false, hasSlides: false, slides: [], ...options.state };
   const selectedFile = { name: 'slides.pdf', type: 'application/pdf', size: pdfFixture().length, bytes: pdfFixture() };
   const handlers = {
@@ -56,11 +57,11 @@ function page(options = {}) {
     } });
   }
   const google = { script: { run: runner(), url: { getLocation: callback => callback({ parameter: { booking: 'mock-booking' } }) } } };
-  const window = { google, location: { search: '?booking=mock-booking' } }; window.top = window;
+  const window = { google, location: { search: '?booking=mock-booking' }, addEventListener: (name, handler) => { events[name] = handler; } }; window.top = window;
   const context = vm.createContext({
     document: { getElementById: id => elements.get(id), createElement: () => new Element(), querySelectorAll: () => [...elements.values()], documentElement: { scrollHeight: 800 }, body: {} },
     window, google, URLSearchParams, crypto, setTimeout, clearTimeout, console, sessionStorage: options.storage,
-    FileReader: class { readAsDataURL(file) { this.result = 'data:' + file.type + ';base64,' + file.bytes.toString('base64'); queueMicrotask(() => this.onload()); } }
+    FileReader: class { readAsDataURL(file) { this.result = 'data:' + file.type + ';base64,' + file.bytes.toString('base64'); if (options.deferFileRead) finishFileRead = () => this.onload(); else queueMicrotask(() => this.onload()); } }
   });
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
   vm.runInContext(script, context);
@@ -73,7 +74,7 @@ function page(options = {}) {
     for (const [id, value] of Object.entries({ rating: '4', 'went-well': 'Everyone took part.', improve: 'Add more examples.', hours: '2.5', learned: 'How trees work.', cow: 'no' })) $(id).value = value;
     $('slides').files = [selectedFile];
   }
-  return { $, verify, fill, state, calls, selectedFile, handlers, focused: () => focused };
+  return { $, verify, fill, state, calls, selectedFile, handlers, events, finishFileRead: () => finishFileRead(), focused: () => focused };
 }
 
 const pause = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
@@ -157,6 +158,27 @@ test('lost save response retries the same submission rather than duplicating the
   assert.equal(p.$('reflection').hidden, true);
 });
 
+test('refresh cannot carry an unavailable presentation draft or retry into another presentation', async () => {
+  let bookings = ['mock-booking', 'second-booking'];
+  const p = page({ handlers: {
+    feedbackDashboard: () => ({ email: 'presenter@henricostudents.org', bookings: bookings.map(id => ({
+      id, date: '2026-09-30', topic: id, names: ['Mock presenter'], feedback: null, hasSlides: false, slides: []
+    })) }),
+    submitPresentationFeedback: () => { throw Error('Connection lost'); }
+  } });
+  await p.verify(); p.fill(); await p.$('reflection').event('submit');
+  const first = p.calls.find(call => call.method === 'submitPresentationFeedback').args[0];
+  bookings = ['second-booking'];
+  await p.$('refresh').event('click');
+  assert.equal(p.$('session').value, 'second-booking');
+  assert.equal(p.$('went-well').value, '');
+  assert.equal(p.$('slides').files.length, 0);
+  p.fill(); await p.$('reflection').event('submit');
+  const attempts = p.calls.filter(call => call.method === 'submitPresentationFeedback');
+  assert.equal(attempts[1].args[0].bookingId, 'second-booking');
+  assert.notEqual(attempts[1].args[0].requestId, first.requestId);
+});
+
 test('reflection without new slides thanks the presenter and refreshes the existing published deck', async () => {
   const p = page(); p.state.hasSlides = true;
   p.state.slides = [{ fileName: 'group-slides.pdf', status: 'ready_to_publish' }];
@@ -228,4 +250,24 @@ test('expired corrected-slide upload can be resumed without losing the chosen fi
   const attempts = p.calls.filter(call => call.method === 'submitPresenterSlides');
   assert.equal(attempts[0].args[0].requestId, attempts[1].args[0].requestId);
   assert.match(p.$('status').textContent, /Updated slides uploaded/);
+});
+
+test('signout in another form cancels a pending file read without uploading or restoring its draft', async () => {
+  for (const replacement of [false, true]) {
+    const options = { deferFileRead: true };
+    const p = page(options); p.state.saved = replacement; p.state.hasSlides = replacement;
+    await p.verify(); p.fill(); p.$('replacement').files = [p.selectedFile];
+    const submitted = p.$(replacement ? 'replacement-form' : 'reflection').event('submit');
+    await pause();
+    p.events.storage({ key: 'csw:verified-session:v1', newValue: null });
+    p.finishFileRead(); await submitted;
+    assert.equal(p.calls.some(call => ['submitPresentationFeedback', 'submitPresenterSlides'].includes(call.method)), false);
+    assert.equal(p.$('signed-in').textContent, '');
+    assert.equal(p.$('slides').files.length, 0);
+    assert.equal(p.$('replacement').files.length, 0);
+    options.deferFileRead = false;
+    await p.verify(); p.fill(); p.$('replacement').files = [p.selectedFile];
+    await p.$(replacement ? 'replacement-form' : 'reflection').event('submit');
+    assert.equal(p.calls.filter(call => ['submitPresentationFeedback', 'submitPresenterSlides'].includes(call.method)).length, 1);
+  }
 });

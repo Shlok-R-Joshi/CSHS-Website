@@ -623,6 +623,34 @@ test('pending invitation repairs without losing a reservation', () => {
   h.c.notificationsTick_();
   assert.equal(h.inviteCalls.length, 1);
 });
+test('Calendar recovery at the presentation start cannot send a stale invitation or approval', () => {
+  const h = harness(), token = h.login();
+  h.setInviteFailure(true);
+  const r = bookApproved(h, h.input(token));
+  h.setTime('2026-09-30T15:35:00Z');
+  h.setInviteFailure(false);
+  h.c.notificationsTick_();
+  h.c.notificationsTick_();
+  assert.equal(h.invites.size, 0);
+  assert.equal(h.c.confirmationStatus_(r.id), 'skipped');
+  assert(!h.mail.some(m => m[0]?.subject?.includes('Request approved')));
+  assert.equal(h.c.record_(r.date).status, 'booked');
+});
+test('a deleted Calendar event cannot be marked as a successfully repaired invitation', () => {
+  const h = harness(), token = h.login();
+  h.setInviteFailure(true);
+  const r = bookApproved(h, h.input(token)), id = h.c.invitationId_(r.id);
+  h.setInviteFailure(false);
+  h.invites.set(id, { id, status: 'cancelled' });
+  h.c.notificationsTick_();
+  assert.equal(JSON.parse(h.props.get('invite:' + r.id)).pending, true);
+  assert.equal(h.c.confirmationStatus_(r.id), 'pending');
+  assert.equal(h.inviteCalls.length, 0);
+  assert(!h.mail.some(m => m[0]?.subject?.includes('Request approved')));
+  h.c.organizerCancelBooking(h.owner(), r.id);
+  assert.equal(JSON.parse(h.props.get('invite:' + r.id)).pending, false);
+  assert.equal(h.inviteCalls.length, 0);
+});
 test('no reminder for short-notice bookings, closures, or cancelled bookings', () => {
   const h = harness(),
     c = h.c.config_();

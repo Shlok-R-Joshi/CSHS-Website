@@ -332,10 +332,10 @@ function deliverInvitation_(job, c) {
   var current = bookingById_(job.id);
   if (job.status !== 'cancelled' && (!current || current.status !== 'booked')) return;
   privateCalendar_(job.calendarId);
-  if (job.status === 'booked' && at_(job.date, c.end).getTime() <= Date.now()) {
+  if (job.status === 'booked' && at_(job.date, c.start).getTime() <= Date.now()) {
     job.pending = false;
     PropertiesService.getScriptProperties().setProperty('invite:' + job.id, JSON.stringify(job));
-    return; // Never send a stale invitation after an extended outage.
+    return; // Never send a stale invitation after the presentation has started.
   }
   var id = invitationId_(job.id),
     existing;
@@ -347,6 +347,10 @@ function deliverInvitation_(job, c) {
   if (job.status === 'cancelled') {
     if (existing && existing.status !== 'cancelled')
       Calendar.Events.remove(job.calendarId, id, { sendUpdates: 'all' });
+  } else if (existing && existing.status === 'cancelled') {
+    // Google can retain a deleted event under the stable ID. Patching its
+    // summary/guests does not restore it, so keep the repair visibly pending.
+    throw new Error('Invitation was deleted. Cancel and arrange a new reservation.');
   } else if (!existing) {
     Calendar.Events.insert(
       {

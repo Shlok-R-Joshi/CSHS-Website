@@ -96,9 +96,9 @@
   }
   function logout(clearStored = true) { token = ''; if (clearStored) forgetAuth(); $('moderation').hidden = true; $('verification').hidden = false; $('send-code').hidden = false; $('verify-code').hidden = true; $('queue').replaceChildren(); $('booking').replaceChildren(); $('delivery').replaceChildren(); $('email').value = ''; $('code').value = ''; $('owner-upload').reset(); }
   async function action(work) {
-    if (busy) return; busy = true; document.querySelectorAll('button').forEach(b => b.disabled = true);
-    try { message(''); await work(); } catch(e) { if (/Verification expired|Verify your school email/.test(e.message || '')) logout(); message(e.message || String(e)); }
-    finally { busy = false; document.querySelectorAll('button').forEach(b => b.disabled = false); resize(); }
+    if (busy) return; const activeToken = token; busy = true; document.querySelectorAll('button, input, select, textarea').forEach(b => b.disabled = true);
+    try { message(''); await work(); } catch(e) { if (activeToken && token !== activeToken) return; if (/Verification expired|Verify your school email/.test(e.message || '')) logout(); message(e.message || String(e)); }
+    finally { busy = false; document.querySelectorAll('button, input, select, textarea').forEach(b => b.disabled = false); resize(); }
   }
   function link(parent, text, url) {
     // Drive links come from the server, never from respondent-supplied URLs.
@@ -192,11 +192,16 @@
     if (!next || next.token !== token) logout(false);
   });
   $('refresh').onclick=()=>action(published); $('refresh-queue').onclick=()=>action(queue);
+  $('slides').onchange=()=>{requestId=crypto.randomUUID();};
+  $('booking').onchange=()=>{requestId=crypto.randomUUID();};
   $('owner-upload').onsubmit=e=>{e.preventDefault();action(async()=>{
+    const activeToken=token, bookingId=$('booking').value, uploadRequestId=requestId;
     const f=$('slides').files[0]; if(!f || f.size>10*1024*1024 || !/\.(pdf|ppt|pptx)$/i.test(f.name)) throw new Error('Choose a PDF, PPT or PPTX file no larger than 10 MB.');
     message('Uploading slides…'); const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('Could not read this file.'));reader.readAsDataURL(f);});
+    if(token!==activeToken)return;
     const ext=f.name.split('.').pop().toLowerCase(); const mimeType={pdf:'application/pdf',ppt:'application/vnd.ms-powerpoint',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation'}[ext];
-    await call('ownerUploadPresentation',{token,bookingId:$('booking').value,requestId,file:{name:f.name,mimeType,base64}});
+    await call('ownerUploadPresentation',{token:activeToken,bookingId,requestId:uploadRequestId,file:{name:f.name,mimeType,base64}});
+    if(token!==activeToken)return;
     requestId=crypto.randomUUID();$('owner-upload').reset();await queue();message('Slides uploaded privately. Review them before publishing.');
   });};
   function resize(){if(embedId && window.top!==window)window.top.postMessage({type:'csw:resize',embedId,height:document.documentElement.scrollHeight},'*');}

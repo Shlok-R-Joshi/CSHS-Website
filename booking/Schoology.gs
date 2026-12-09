@@ -1,4 +1,4 @@
-// Generates a read-only draft. Posting is performed by the owner's scheduled browser task.
+// Generates a read-only draft. Posting requires the owner's approval of that exact week's message.
 function getSchoologyReminder() {
   return schoologyReminderAt_(new Date());
 }
@@ -21,7 +21,7 @@ function schoologyReminderAt_(now) {
     ' during A-lunch this Wednesday. This is a great opportunity to get CSHS points and learn something new! ' +
     'Stop by to see the presentation on "' + booking.topic + '!"';
   result.eligible = weekday === 1 && now.getTime() >= at_(today, '08:30').getTime() && now.getTime() < at_(today, '12:00').getTime();
-  result.reason = result.eligible ? 'Ready for the Monday reminder. Check Schoology for an existing post before sending.' :
-    'Preview only. Automatic posting is limited to Monday morning from 8:30 AM Eastern.';
+  result.reason = result.eligible ? 'Ready to request Shlok’s approval. Check Schoology for an existing post and show him this exact draft before posting.' :
+    'Preview only. Monday reminder preparation starts at 8:30 AM Eastern; posting always requires Shlok’s approval.';
   return result;
 }

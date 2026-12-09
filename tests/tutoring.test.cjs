@@ -518,6 +518,55 @@ test("maximum-length plans fit a Script Property even with all notifications que
   assert(Buffer.byteLength(h.props.get("tutoring:" + r.id), "utf8") < 9000);
 });
 
+for (const outcome of ["cancel", "complete"]) {
+  test("maximum valid Unicode requests survive reminders and " + outcome, () => {
+    const h = setup(), studentName = "学".repeat(100), tutorName = "師".repeat(100);
+    h.student = h.login("s".repeat(100) + "@henricostudents.org");
+    h.tutor = h.login("t".repeat(100) + "@henricostudents.org");
+    const owner = h.owner();
+    h.c.MailApp.getRemainingDailyQuota = () => 0;
+    const t = h.c.tutoringSubmit({ ...h.registration(), name: tutorName }),
+      r = h.c.tutoringSubmit({ ...h.request(), name: studentName, details: "漢".repeat(1000),
+        dates: ["2026-10-07", "2026-10-08", "2026-10-14", "2026-10-15", "2026-10-21"] });
+    h.c.tutoringApprove({ token: owner, id: r.id, tutorId: t.id, date: "2026-10-07",
+      period: "0", start: "11:55", end: "12:25", schoolDayConfirmed: true });
+    h.setTime("2026-10-06T15:55Z");
+    h.c.runTutoringReminders_();
+    h.setTime("2026-10-07T14:55Z");
+    h.c.runTutoringReminders_();
+    h.c.MailApp.getRemainingDailyQuota = () => 100;
+    h.c.runTutoringReminders_();
+    const approvals = h.mail.map(m => m[0]).filter(m => m.subject === "CSHS — Tutoring session approved");
+    assert.equal(approvals.filter(m => m.to !== h.c.organizerEmail_()).length, 2);
+    for (const [email, name] of [["s".repeat(100) + "@henricostudents.org", studentName],
+      ["t".repeat(100) + "@henricostudents.org", tutorName]]) {
+      assert(approvals.some(m => m.to === email && m.body.startsWith("Dear " + name + ",")));
+    }
+    if (outcome === "complete") h.setTime("2026-10-07T16:25Z");
+    h.c.tutoringClose(h.owner(), r.id, outcome, { minutes: 30 });
+    h.c.runTutoringReminders_();
+    assert.equal(h.c.tutoringRead_(r.id).status, outcome === "complete" ? "completed" : "cancelled");
+    assert(Buffer.byteLength(h.props.get("tutoring:" + r.id), "utf8") <= 8500);
+  });
+}
+
+test("older queued recipient names and addresses remain deliverable after storage compaction", () => {
+  const h = setup(), p = h.pair();
+  h.c.MailApp.getRemainingDailyQuota = () => 0;
+  h.c.tutoringApprove(p);
+  const r = h.c.tutoringRead_(p.id);
+  for (const [key, email, name] of [["approval-0", r.email, r.name], ["approval-1", r.tutorEmail, r.tutorName]]) {
+    delete r.mail[key].recipient;
+    Object.assign(r.mail[key], { to: email, name });
+  }
+  h.props.set("tutoring:" + r.id, JSON.stringify(r));
+  h.c.MailApp.getRemainingDailyQuota = () => 100;
+  h.c.runTutoringReminders_();
+  const delivered = h.mail.map(m => m[0]).filter(m => m.subject === "CSHS — Tutoring session approved");
+  assert(delivered.some(m => m.to === r.email && m.body.startsWith("Dear " + r.name + ",")));
+  assert(delivered.some(m => m.to === r.tutorEmail && m.body.startsWith("Dear " + r.tutorName + ",")));
+});
+
 test("unsupported courses cannot create unmatchable student requests or tutor registrations", () => {
   const h = setup(), before = h.mail.length;
   assert.throws(() => h.c.tutoringSubmit({ ...h.request(), course: "Quantum Basketweaving" }), /listed courses/);

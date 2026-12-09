@@ -395,6 +395,29 @@ test('unavailable session storage still permits booking email verification', asy
   assert.equal(h.get('email').readOnly, true);
 });
 
+test('booking keeps a draft for the same presenter after expiry but clears it when another account verifies', async () => {
+  for (const switchAccount of [false, true]) {
+    const firstEmail = 'first@henricostudents.org';
+    const secondEmail = switchAccount ? 'second@henricostudents.org' : firstEmail;
+    const h = app({
+      verifyCode: [{ token: 'first', email: firstEmail }, { token: 'second', email: secondEmail }],
+      myBookings: [[], new Error('Verification expired. Verify your school email again.'), []]
+    });
+    await pause();
+    h.get('email').value = firstEmail; await h.click('verify');
+    for (const id of ['name', 'topic', 'activity', 'details']) h.get(id).value = 'Private draft';
+    h.get('agree').checked = true;
+    await h.click('add-presenter');
+    await h.click('refresh');
+    assert.equal(h.get('email').readOnly, false);
+    h.get('email').value = secondEmail; await h.click('verify');
+    for (const id of ['name', 'topic', 'activity', 'details'])
+      assert.equal(h.get(id).value, switchAccount ? '' : 'Private draft');
+    assert.equal(h.get('agree').checked, !switchAccount);
+    assert.equal(h.get('co-presenters').children.length, switchAccount ? 0 : 1);
+  }
+});
+
 test('dashboard filters use the loaded list; plans and history start collapsed', async () => {
   const h = app({
     verifyCode: [{ token: 'owner', organizer: true }],

@@ -17,6 +17,21 @@ function tutoringRead_(id) {
   );
 }
 function tutoringSave_(record) {
+  // Recipient details already live on the session. Repeating long names and
+  // addresses in every queued email can exceed the per-property limit later,
+  // after a valid request has already been approved. Compact older jobs too.
+  Object.keys(record.mail || {}).forEach(function (key) {
+    var job = record.mail[key];
+    if (!job.recipient && job.to === record.email && job.name === record.name)
+      job.recipient = "requester";
+    else if (!job.recipient && record.tutorEmail &&
+             job.to === record.tutorEmail && job.name === record.tutorName)
+      job.recipient = "tutor";
+    if (job.recipient) {
+      delete job.to;
+      delete job.name;
+    }
+  });
   var props = PropertiesService.getScriptProperties(),
     value = JSON.stringify(record);
   var key = "tutoring:" + record.id,
@@ -549,15 +564,20 @@ function tutoringDeliver_(r) {
     }
     job.status = "sending";
     tutoringSave_(r);
+    var person = job.recipient === "requester"
+      ? { email: r.email, name: r.name }
+      : job.recipient === "tutor"
+        ? { email: r.tutorEmail, name: r.tutorName }
+        : { email: job.to, name: job.name };
     try {
       MailApp.sendEmail({
-        to: job.to,
+        to: person.email,
         replyTo: organizerEmail_(),
         name: "CSHS Tutoring",
         subject: "CSHS — " + job.subject,
         body:
           "Dear " +
-          job.name +
+          person.name +
           ",\n\n" +
           (job.body === "$details" ? tutoringDetails_(r) : job.body) +
           (key.startsWith("approval-") || key.startsWith("reminder-")

@@ -142,6 +142,19 @@ test('lost Drive creation response is recovered by stable upload identity', () =
   assert.equal(h.drive.files.size, 1);
 });
 
+test('owner and presenter upload retries cannot silently reuse a renamed file', () => {
+  for (const owner of [false, true]) {
+    const h = setup(), input = { token: owner ? h.owner() : h.a, bookingId: h.booking.id,
+      requestId: crypto.randomUUID(), file: upload() };
+    const submit = owner ? h.c.ownerUploadPresentation : h.c.submitPresenterSlides;
+    const result = submit(input);
+    assert.deepEqual(submit(input), result);
+    assert.throws(() => submit({ ...input, file: { ...input.file, name: 'renamed.pdf' } }), /already used for another file/);
+    assert.equal(h.drive.files.size, 1);
+    assert.equal(h.c.feedbackRecords_('presentation:')[0].fileName, 'slides.pdf');
+  }
+});
+
 test('a saved reflection survives an interrupted final receipt write', () => {
   const h = setup(), input = h.answer(), set = h.props.set.bind(h.props);
   let fail = true;
@@ -150,6 +163,27 @@ test('a saved reflection survives an interrupted final receipt write', () => {
   assert.equal(h.c.feedbackDashboard(h.a).bookings[0].feedback.rating, 4);
   assert.equal(h.c.submitPresentationFeedback(input).saved, true);
   assert.equal(h.drive.files.size, 1);
+});
+
+test('an interrupted receipt cannot let a changed retry overwrite a saved reflection, including older records', () => {
+  for (const legacy of [false, true]) {
+    const h = setup(), input = h.answer(), set = h.props.set.bind(h.props);
+    let fail = true;
+    h.props.set = (key, value) => { if (fail && key.startsWith('feedback-request:')) { fail = false; throw Error('Lost receipt'); } return set(key, value); };
+    assert.throws(() => h.c.submitPresentationFeedback(input), /Lost receipt/);
+    const responseKey = h.c.feedbackKey_(h.booking.id, A);
+    if (legacy) {
+      const old = JSON.parse(h.props.get(responseKey)); delete old.requestFingerprint;
+      h.props.set(responseKey, JSON.stringify(old));
+    }
+    const saved = h.props.get(responseKey);
+    assert.throws(() => h.c.submitPresentationFeedback({ ...input, learned: 'Edited after the ambiguous response.' }), /already been saved/);
+    assert.throws(() => h.c.submitPresentationFeedback({ ...input, file: { ...input.file, name: 'different-name.pdf' } }), /already been saved/);
+    assert.equal(h.props.get(responseKey), saved);
+    assert.equal(h.drive.files.size, 1);
+    assert.equal(h.c.submitPresentationFeedback(input).saved, true);
+    assert.equal(h.props.get(responseKey), saved, 'retry recovers the receipt without rewriting saved answers');
+  }
 });
 
 test('owner review is required and public archive never includes private reflections or email', () => {
@@ -244,6 +278,23 @@ test('unpublish hides the row even if Drive revocation needs a retry', () => {
   assert.equal(file.access, 'PRIVATE');
 });
 
+test('unpublish stays pending until private file access is actually confirmed', () => {
+  for (const problem of ['unchanged-link', 'explicit-viewer']) {
+    const h = setup(), entry = deck(h), file = [...h.drive.files.values()][0];
+    approve(h, entry); h.c.publishPresentation(h.owner(), entry.id, entry.revision);
+    const setSharing = file.setSharing.bind(file);
+    if (problem === 'unchanged-link') file.setSharing = () => file;
+    else file.viewers.push({ getEmail: () => B });
+    assert.throws(() => h.c.unpublishPresentation(h.owner(), entry.id), /Private access could not be confirmed/);
+    assert.equal(h.c.publishedPresentations().length, 0);
+    assert.equal(h.c.feedbackRead_('presentation:' + entry.id).status, 'unpublishing');
+    file.setSharing = setSharing; file.viewers = [];
+    h.c.unpublishPresentation(h.owner(), entry.id);
+    assert.equal(file.access, 'PRIVATE');
+    assert.equal(h.c.feedbackRead_('presentation:' + entry.id).status, 'ready_to_publish');
+  }
+});
+
 test('unexpected explicit sharing blocks uploads and publication', () => {
   const h = setup(), folder = [...h.drive.folders.values()][0];
   folder.editors.push({ getEmail: () => B });
@@ -290,6 +341,42 @@ test('no retroactive email after activation, and no next-day backfill', () => {
   h.c.runPresentationFeedback_(); assert.equal(h.mail.length, 0);
   const status = h.c.feedbackDeliveryStatus(h.owner());
   assert.equal(status.filter(row => row.status === 'missed').length, 2);
+});
+
+test('repeated setup and activation preserve the original start date and delivery history', () => {
+  const h = setup(); h.c.enablePresentationFeedback();
+  h.setTime('2026-10-01T17:00:00Z');
+  assert.match(h.c.setupPresentationFeedback(), /still enabled/);
+  assert.match(h.c.enablePresentationFeedback(), /2026-09-30/);
+  assert.equal(h.props.get('FEEDBACK_START_DATE'), '2026-09-30');
+  assert.equal(h.drive.folders.size, 1);
+  assert.equal(h.c.feedbackDeliveryStatus(h.owner()).filter(row => row.status === 'missed').length, 2);
+  h.mail.length = 0; h.c.runPresentationFeedback_();
+  assert.equal(h.mail.length, 0, 'preserving history does not send retroactive email');
+});
+
+test('catch-up reflection links work for older single-contact bookings without backfilling email', () => {
+  const h = setup(), old = { ...h.booking }; delete old.presenters;
+  old.name = 'Legacy Presenter'; h.c.save_(old);
+  h.setTime('2026-10-07T17:00:00Z'); h.c.enablePresentationFeedback();
+  const token = h.login(A), other = h.login(B);
+  const own = h.c.feedbackDashboard(token).bookings;
+  assert.equal(own.length, 1); assert.equal(own[0].id, old.id); assert.equal(own[0].canSubmit, true);
+  assert.equal(h.c.feedbackDashboard(other).bookings.length, 0, 'legacy records only authorize their known contact');
+  h.mail.length = 0; h.c.runPresentationFeedback_(); assert.equal(h.mail.length, 0);
+  assert.equal(h.c.submitPresentationFeedback(h.answer(token)).saved, true);
+  assert.equal(h.c.feedbackDashboard(token).bookings[0].feedback.rating, 4);
+});
+
+test('presenter follow-up uses 1 PM Eastern in winter as well as daylight saving time', () => {
+  const h = setup();
+  h.props.delete('booking:' + h.booking.date);
+  h.c.save_({ ...h.booking, id: 'winter-presentation', date: '2026-12-09' });
+  h.setTime('2026-12-09T17:59:59Z'); h.c.enablePresentationFeedback(); h.mail.length = 0;
+  h.c.runPresentationFeedback_(); assert.equal(h.mail.length, 0);
+  h.setTime('2026-12-09T18:00:00Z'); h.c.runPresentationFeedback_();
+  assert.deepEqual(h.mail.map(args => args[0].to).sort(), [A, B]);
+  h.c.runPresentationFeedback_(); assert.equal(h.mail.length, 2);
 });
 
 test('quota-delayed mail retries safely, while ambiguous send outcomes require review', () => {

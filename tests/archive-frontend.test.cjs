@@ -48,13 +48,15 @@ function page(h, sessionStorage, overrides = {}, options = {}) {
   }
   const google = { script: { run: runner(), url: { getLocation: fn => fn({ parameter: {} }) } } };
   const window = { google, addEventListener: (name, fn) => { events[name] = fn; } }; window.top = window;
+  let finishFileRead;
   vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
     window, google, sessionStorage, crypto, Date: h.c.Date, setTimeout, clearTimeout,
     location: { hostname: options.hostname || '127.0.0.1' },
+    FileReader: class { readAsDataURL(file) { this.result = 'data:application/pdf;base64,c2xpZGVz'; if (options.deferFileRead) finishFileRead = () => this.onload(); else queueMicrotask(() => this.onload()); } },
     document: { getElementById: $, createElement: tag => new Element(tag), createTextNode: text => text,
       querySelectorAll: () => [...elements.values()], documentElement: { scrollHeight: 800 }, body: new Element() }
   });
-  return { $, calls, events, async click(id) { $(id).onclick(); await pause(); }, async submit(id) { $(id).onsubmit({ preventDefault() {} }); await pause(); } };
+  return { $, calls, events, finishFileRead: () => finishFileRead(), async click(id) { $(id).onclick(); await pause(); }, async submit(id) { $(id).onsubmit({ preventDefault() {} }); await pause(); } };
 }
 
 function saved(h, email = 'hcps-joshisr1@henricostudents.org') {
@@ -193,4 +195,32 @@ test('archive discards invalid stored data and still permits normal sign-in when
   const auth = saved(h), q = page(h, unavailable, { verifyCode: () => auth }); await pause();
   q.$('email').value = auth.email; await q.submit('verify-code');
   assert.equal(q.$('moderation').hidden, false);
+});
+
+test('owner upload retries preserve their identity until the file or booking changes', async () => {
+  const h = backend(), p = page(h, storage(saved(h)), { ownerUploadPresentation: () => { throw Error('Connection lost'); } }); await pause();
+  p.$('booking').value = 'first-booking'; p.$('slides').files = [{ name: 'first.pdf', size: 6 }];
+  await p.submit('owner-upload'); await p.submit('owner-upload');
+  p.$('slides').files = [{ name: 'second.pdf', size: 6 }]; p.$('slides').onchange(); await p.submit('owner-upload');
+  p.$('booking').value = 'second-booking'; p.$('booking').onchange(); await p.submit('owner-upload');
+  const uploads = p.calls.filter(c => c.method === 'ownerUploadPresentation').map(c => c.args[0]);
+  assert.equal(uploads.length, 4);
+  assert.equal(uploads[0].requestId, uploads[1].requestId);
+  assert.notEqual(uploads[1].requestId, uploads[2].requestId);
+  assert.notEqual(uploads[2].requestId, uploads[3].requestId);
+  assert.equal(uploads[2].file.name, 'second.pdf');
+  assert.equal(uploads[3].bookingId, 'second-booking');
+});
+
+test('signout from another form cancels an owner upload before its file read completes', async () => {
+  const h = backend(), store = storage(saved(h)), p = page(h, store, {}, { deferFileRead: true }); await pause();
+  p.$('booking').value = 'first-booking'; p.$('slides').files = [{ name: 'private.pdf', size: 6 }];
+  await p.submit('owner-upload');
+  assert.equal(p.$('booking').disabled, true);
+  const replacement = saved(h, 'student@henricostudents.org'); store.setItem(key, JSON.stringify(replacement));
+  p.events.storage({ key, newValue: JSON.stringify(replacement) });
+  p.finishFileRead(); await pause();
+  assert.equal(p.calls.some(c => c.method === 'ownerUploadPresentation'), false);
+  assert.equal(p.$('moderation').hidden, true);
+  assert.equal(store.getItem(key), JSON.stringify(replacement));
 });

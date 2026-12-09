@@ -936,6 +936,7 @@
           month,
           chosen = '',
           token = '',
+          draftEmail = '',
           busy = false,
           loading = false,
           pendingDate = '';
@@ -1912,9 +1913,12 @@
         $('verify').addEventListener('click', () =>
           action(async () => {
             const r = await rpc('verifyCode', $('email').value, $('code').value);
+            const verifiedEmail = r.email || $('email').value.trim().toLowerCase();
+            if (draftEmail && draftEmail !== verifiedEmail) clearSignupDraft();
+            draftEmail = verifiedEmail;
             token = r.token;
             rememberAuth(r, $('email').value);
-            $('email').value = r.email || $('email').value.trim().toLowerCase();
+            $('email').value = verifiedEmail;
             organizer = r.organizer === true;
             $('email').readOnly = true;
             $('verify-area').hidden = true;
@@ -1969,11 +1973,15 @@
             await reloadMineAfterSuccess();
           });
         });
+        function clearSignupDraft() {
+          ['name', 'topic', 'activity', 'details'].forEach((id) => { $(id).value = ''; });
+          $('agree').checked = false;
+          coPresenters = []; renderPresenters(false); requestId = crypto.randomUUID();
+        }
         function signOut(clearStored = true) {
           resetExpiredVerification(new Error('Verification expired'), clearStored);
-          $('email').value = '';
-          ['name', 'topic', 'activity', 'details'].forEach((id) => { $(id).value = ''; });
-          coPresenters = []; renderPresenters(false); requestId = crypto.randomUUID();
+          $('email').value = ''; draftEmail = '';
+          clearSignupDraft();
           $('verification').textContent = 'Signed out. Enter your school email to continue.';
           message('Signed out.'); controls();
         }
@@ -2038,6 +2046,7 @@
           const saved = live && savedAuth();
           if (saved) await action(async () => {
             token = saved.token;
+            draftEmail = saved.email;
             $('email').value = saved.email;
             const activeToken = token;
             let access;

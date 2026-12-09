@@ -177,6 +177,7 @@
         }
         async function load() {
           const previousEmail = model?.email;
+          const previousBooking = selectedId;
           const activeToken = token;
           let nextModel;
           try { nextModel = await call('feedbackDashboard', activeToken); }
@@ -199,6 +200,9 @@
           });
           const requested = requestedBooking || selectedId;
           selectedId = model.bookings.some((booking) => booking.id === requested) ? requested : (model.bookings[0]?.id || '');
+          if (previousBooking && previousBooking !== selectedId) {
+            pendingSubmission = null; pendingSlides = null; $('reflection').reset(); $('replacement-form').reset();
+          }
           $('session').value = selectedId;
           if (!selectedId) message('No completed approved presentations are listed for this email. The form opens after your session ends. If you presented with a group, ask the organizer to check your email on the booking.');
           else if (requestedBooking && selectedId !== requestedBooking) message('That presentation is not available for this email. Your available presentations are listed below.');
@@ -280,27 +284,35 @@
           event.preventDefault();
           if (busy || !session()) return;
           if (!token) { message('Verify your school email again before uploading.', 'error'); return; }
+          const activeToken = token;
           busy = true; formEnabled(false);
           try {
-            if (!pendingSlides) pendingSlides = { token, bookingId: selectedId, requestId: crypto.randomUUID(), file: await readFile($('replacement').files[0]) };
+            if (!pendingSlides) {
+              const file = await readFile($('replacement').files[0]);
+              if (token !== activeToken) return;
+              pendingSlides = { token, bookingId: selectedId, requestId: crypto.randomUUID(), file };
+            }
             pendingSlides.token = token;
             message('Uploading your updated slides…');
             const result = await call('submitPresenterSlides', pendingSlides);
+            if (token !== activeToken) return;
             if (!result || result.saved !== true) throw new Error('The upload could not be confirmed. Retry the same upload.');
             pendingSlides = null; $('replacement-form').reset();
             await refreshAfterSave('Updated slides uploaded for owner review.');
-          } catch (error) { showError(error, '\nRetry to finish the same upload safely.'); }
+          } catch (error) { if (token === activeToken) showError(error, '\nRetry to finish the same upload safely.'); }
           finally { busy = false; formEnabled(true); resize(); }
         });
         $('reflection').addEventListener('submit', async (event) => {
           event.preventDefault();
           if (busy || !session()) return;
           if (!token) { message('Verify your school email again before submitting.', 'error'); return; }
+          const activeToken = token;
           busy = true; formEnabled(false); $('submit').textContent = 'Submitting…';
           try {
             if (!pendingSubmission) {
               message('Reading your slides…');
               const file = await readFile($('slides').files[0]);
+              if (token !== activeToken) return;
               pendingSubmission = {
                 token, bookingId: selectedId, requestId: crypto.randomUUID(),
                 rating: $('rating').value, wentWell: $('went-well').value,
@@ -311,6 +323,7 @@
             pendingSubmission.token = token;
             message('Saving your reflection and uploading slides. Please keep this page open.');
             const result = await call('submitPresentationFeedback', pendingSubmission);
+            if (token !== activeToken) return;
             if (!result || result.saved !== true) throw new Error('The save could not be confirmed. Retry this submission.');
             const uploadedSlides = !!pendingSubmission.file;
             session().feedback = { submitted: true };
@@ -320,7 +333,7 @@
               : 'Your reflection has been saved. Thank you!');
             $('status').focus();
           } catch (error) {
-            showError(error, '\nYour answers are still here. Retry to check or finish the same submission.');
+            if (token === activeToken) showError(error, '\nYour answers are still here. Retry to check or finish the same submission.');
           } finally {
             busy = false; formEnabled(true); $('submit').textContent = pendingSubmission ? 'Retry this submission' : 'Submit reflection and slides'; resize();
           }
