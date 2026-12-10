@@ -33,6 +33,7 @@ function app(options = {}) {
     }
     append(...children) {
       this.children.push(...children);
+      children.forEach(child => { if (typeof child === "object") child.parentElement = this; });
       if (this.tag === "select" && !this.value && this.children.length)
         this.value = this.children[0].value;
     }
@@ -523,4 +524,143 @@ test("a new sign-in can finish after sign-out without an older restore response 
   assert.equal(h.get("signed-in").textContent, "second@henricostudents.org");
   assert.equal(h.get("workspace").hidden, false);
   assert.equal(JSON.parse(h.storage.get(authKey)).token, "second-token");
+});
+
+function feedbackModel(email = "student@henricostudents.org", changes = {}, role = "") {
+  return { email, role, now: "2026-10-07T16:25:00Z", records: [session({
+    feedback: { mine: null, studentSubmitted: false, tutorSubmitted: false, status: "none" }, ...changes,
+  })] };
+}
+function feedbackForm(h) {
+  return h.get("my-list").querySelectorAll("*").find(e => e.tag === "form" && e.dataset.sessionFeedback);
+}
+function feedbackFields(form) {
+  return Object.fromEntries(form.querySelectorAll("*").filter(e => e.name).map(e => [e.name, e]));
+}
+function fillFeedback(form, attended = "yes") {
+  const fields = feedbackFields(form);
+  fields.attended.value = attended; fields.attended.onchange();
+  fields.minutes.value = "20"; fields.rating.value = "4";
+  fields.covered.value = "Tracing loops"; fields.notes.value = "More practice next time.";
+  return fields;
+}
+async function submitFeedback(form) { form.onsubmit({ preventDefault() {} }); await pause(); }
+const ownFeedback = { attended: true, minutes: 20, rating: 4, covered: "Tracing loops", notes: "More practice next time." };
+
+test("both tutoring participants can submit a post-session form without recording official attendance", async () => {
+  for (const email of ["student@henricostudents.org", "tutor@henricostudents.org"]) {
+    const h = app(); await signIn(h, feedbackModel(email));
+    const form = feedbackForm(h); assert.ok(form);
+    assert.equal(h.calls.some(c => c.method === "tutoringSubmitFeedback"), false, "sign-in must not submit");
+    const fields = fillFeedback(form);
+    assert.equal(fields.minutes.max, "30"); assert.equal(fields.covered.required, true);
+    h.replies.tutoringSubmitFeedback = [{ saved: true }];
+    h.replies.tutoringDashboard = [feedbackModel(email, { feedback: { mine: ownFeedback, status: "waiting", studentSubmitted: email.startsWith("student"), tutorSubmitted: email.startsWith("tutor") } })];
+    await submitFeedback(form);
+    const request = h.calls.find(c => c.method === "tutoringSubmitFeedback").args[0];
+    assert.deepEqual(JSON.parse(JSON.stringify(request)), { token: "verified-token", id: "request-one", ...ownFeedback });
+    assert.equal(h.calls.some(c => c.method === "tutoringClose"), false);
+    assert.equal(feedbackForm(h), undefined);
+    assert.match(h.get("message").textContent, /Post-session form saved/);
+    const text = h.get("my-list").querySelectorAll("*").map(e => e.textContent).join("\n");
+    assert.match(text, /Your saved response/); assert.match(text, /20 minutes/);
+    assert.match(text, /other response is still needed/);
+  }
+});
+
+test("a missed session hides attended questions and sends zero minutes without stale rating or topics", async () => {
+  const h = app(); await signIn(h, feedbackModel());
+  const form = feedbackForm(h), fields = fillFeedback(form, "no");
+  for (const field of [fields.minutes, fields.rating, fields.covered]) {
+    assert.equal(field.disabled, true); assert.equal(field.required, false); assert.equal(field.parentElement.hidden, true);
+  }
+  h.replies.tutoringSubmitFeedback = [{ saved: true }];
+  h.replies.tutoringDashboard = [feedbackModel(undefined, { feedback: { mine: { attended: false, minutes: 0, notes: "More practice next time." }, status: "waiting" } })];
+  await submitFeedback(form);
+  const request = h.calls.find(c => c.method === "tutoringSubmitFeedback").args[0];
+  assert.equal(request.attended, false); assert.equal(request.minutes, 0); assert.equal(request.rating, null); assert.equal(request.covered, "");
+  assert.match(h.get("my-list").querySelectorAll("*").map(e => e.textContent).join("\n"), /Session did not happen/);
+});
+
+test("post-session forms reject incomplete answers and time outside the scheduled duration", async () => {
+  const h = app(); await signIn(h, feedbackModel());
+  const form = feedbackForm(h), fields = feedbackFields(form);
+  await submitFeedback(form); assert.match(h.get("message").textContent, /whether the session happened/);
+  fillFeedback(form);
+  for (const minutes of ["", "0", "31", "1.5"]) {
+    fields.minutes.value = minutes; await submitFeedback(form);
+    assert.match(h.get("message").textContent, /minutes actually tutored/);
+  }
+  fields.minutes.value = "20"; fields.rating.value = ""; await submitFeedback(form);
+  assert.match(h.get("message").textContent, /Choose a rating/);
+  fields.rating.value = "4"; fields.covered.value = " "; await submitFeedback(form);
+  assert.match(h.get("message").textContent, /describe what you worked on/);
+  fields.covered.value = "Loops"; fields.notes.value = "x".repeat(501); await submitFeedback(form);
+  assert.match(h.get("message").textContent, /500 characters/);
+  assert.equal(h.calls.some(c => c.method === "tutoringSubmitFeedback"), false);
+});
+
+test("future, pending, cancelled, unrelated and legacy sessions do not expose a form", async () => {
+  for (const changes of [{ date: "2026-10-08" }, { status: "pending" }, { status: "cancelled" }, { feedback: undefined }]) {
+    const h = app(); await signIn(h, feedbackModel(undefined, changes));
+    assert.equal(feedbackForm(h), undefined);
+  }
+  for (const role of ["", "owner", "manager", "viewer"]) {
+    const h = app(); await signIn(h, feedbackModel("unrelated@henricostudents.org", {}, role));
+    assert.equal(feedbackForm(h), undefined);
+    assert.equal(h.get("admin-list").querySelectorAll("*").some(e => e.dataset.sessionFeedback), false);
+  }
+  for (const status of ["completed", "not-attended"]) {
+    const h = app(); await signIn(h, feedbackModel(undefined, { status })); assert.ok(feedbackForm(h));
+  }
+});
+
+test("attendance managers can compare private forms, while viewers see only confirmation status", async () => {
+  const reports = [{ role: "student", ...ownFeedback, notes: "Student private note" },
+    { role: "tutor", ...ownFeedback, minutes: 25, notes: "Tutor private note" }];
+  for (const role of ["owner", "manager", "viewer"]) {
+    const h = app(); h.get("filter").value = "attendance";
+    await signIn(h, feedbackModel("officer@henricostudents.org", { feedback: { status: "disputed", reports } }, role));
+    const nodes = h.get("admin-list").querySelectorAll("*"), text = nodes.map(e => e.textContent).join("\n");
+    assert.match(text, /two responses differ/);
+    if (role === "viewer") assert.doesNotMatch(text, /private note|Student response|Tutor response/);
+    else {
+      assert.match(text, /Student private note/); assert.match(text, /Tutor private note/);
+      assert.ok(nodes.findIndex(e => e.textContent === "Post-session form") < nodes.findIndex(e => e.textContent === "Record attendance"));
+    }
+  }
+  const h = app(); await signIn(h, feedbackModel(undefined, { feedback: { mine: ownFeedback, status: "confirmed", reports } }));
+  const text = h.get("my-list").querySelectorAll("*").map(e => e.textContent).join("\n");
+  assert.doesNotMatch(text, /Student private note|Tutor private note/);
+  assert.match(text, /same attendance and time/); assert.match(text, /organizer still needs to record attendance/);
+});
+
+test("failed form saves retain answers and successful saves remain acknowledged if refresh fails", async () => {
+  const h = app(); await signIn(h, feedbackModel());
+  const form = feedbackForm(h), fields = fillFeedback(form);
+  h.replies.tutoringSubmitFeedback = [new Error("Connection lost"), { saved: true }];
+  await submitFeedback(form);
+  assert.equal(feedbackForm(h), form); assert.equal(fields.covered.value, "Tracing loops");
+  assert.match(h.get("message").textContent, /Connection lost/);
+  h.replies.tutoringDashboard = [new Error("Network unavailable")];
+  await submitFeedback(form);
+  assert.equal(feedbackForm(h), undefined);
+  assert.match(h.get("message").textContent, /Post-session form saved/);
+  assert.match(h.get("message").textContent, /do not submit it again/);
+  const requests = h.calls.filter(c => c.method === "tutoringSubmitFeedback");
+  assert.deepEqual(requests[0].args[0], requests[1].args[0]);
+});
+
+test("account switching during a post-session save cannot restore private answers or show an old success", async () => {
+  const h = app(); await signIn(h, feedbackModel());
+  const form = feedbackForm(h); fillFeedback(form);
+  h.replies.tutoringSubmitFeedback = [noResponse]; await submitFeedback(form);
+  const replacement = savedAuth({ token: "other-token", email: "other@henricostudents.org" });
+  h.storage.set(authKey, JSON.stringify(replacement));
+  h.storageEvent({ key: authKey, newValue: JSON.stringify(replacement) });
+  h.late[0].success({ saved: true }); await pause();
+  assert.equal(h.get("my-list").children.length, 0); assert.equal(h.get("workspace").hidden, true);
+  assert.doesNotMatch(h.get("message").textContent, /Post-session form saved/);
+  assert.deepEqual(JSON.parse(h.storage.get(authKey)), replacement);
+  assert.equal(h.calls.filter(c => c.method === "tutoringDashboard").length, 1);
 });

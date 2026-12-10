@@ -6,7 +6,9 @@ The first iteration builds on the deployed backend below but has **not** updated
 
 Students request help; the owner matches a tutor by their declared courses and confirms the school day and time. After approval, both participants receive each other’s school email and arrange where to meet themselves. No room is required or assigned for a new match. Previously recorded rooms remain visible for older sessions. The dashboard shows when a request is waiting for a match or a calendar invitation is still pending. Courses not supported by tutor registration are directed to the organizer instead of producing unmatchable requests.
 
-After a session ends, managers/owner can record actual minutes (up to the scheduled duration) or **Not attended**. Missed sessions receive zero hours; repeated attendance actions cannot award hours twice. Recorded hours do not automatically submit points to the existing points system.
+After a session ends, the student and tutor can each complete a **Post-session form** under My sessions: whether it happened, actual minutes, a 1–5 rating, topics covered and optional comments. Each person sees their own answers and whether both reports agree. Private answers are available to the owner/managers for review. Submissions cannot be edited; contact the organizer for corrections.
+
+Managers/owner then record actual minutes (up to the scheduled duration) or **Not attended**. The form does not award hours automatically. Missed sessions receive zero hours; repeated attendance actions cannot award hours twice. Recorded hours do not automatically submit points to the existing points system.
 
 Students can suggest one to five preferred dates for a single session. Every date must be a valid school weekday within the school year and match their weekly availability; duplicates are combined. The organizer sees all suggestions and chooses the final session date, or arranges another valid date with the student. Existing single-date requests remain readable. New requests store `requestedDates` plus the first date in the legacy `requestedDate` field; older `{date}` submissions are still accepted.
 

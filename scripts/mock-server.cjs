@@ -17,7 +17,7 @@ const PUBLIC_METHODS = new Set([
   'editBooking', 'cancelBooking', 'dashboardAccess', 'setDashboardAccess', 'calendarSettings',
   'saveCalendarSettings', 'updateCalendarEvents', 'organizerApproveBooking', 'organizerEditBooking',
   'organizerCancelBooking', 'organizerBookings', 'tutoringSubmit', 'tutoringDashboard',
-  'tutoringApprove', 'tutoringClose', 'feedbackDashboard', 'submitPresentationFeedback',
+  'tutoringApprove', 'tutoringClose', 'tutoringSubmitFeedback', 'feedbackDashboard', 'submitPresentationFeedback',
   'submitPresenterSlides', 'ownerUploadPresentation', 'presentationReviewQueue',
   'presenterFeedbackForOwner', 'feedbackDeliveryStatus', 'sendPresentationFeedback', 'ownerPresentationBookings',
   'reviewPresentation', 'publishPresentation', 'unpublishPresentation', 'publishedPresentations',

@@ -32,10 +32,12 @@ function tutoringSave_(record) {
       delete job.name;
     }
   });
+  tutoringStore_("tutoring:" + record.id, record);
+}
+function tutoringStore_(key, record) {
   var props = PropertiesService.getScriptProperties(),
     value = JSON.stringify(record);
-  var key = "tutoring:" + record.id,
-    all = props.getProperties();
+  var all = props.getProperties();
   // Conservative UTF-8 estimate leaves room for the existing booking service.
   all[key] = value;
   var size = Object.keys(all).reduce(function (total, k) {
@@ -266,9 +268,69 @@ function tutoringDashboard(token) {
               return { label: key, status: r.mail[key].status };
             })
           : [];
+        if (r.kind === "request") copy.feedback = tutoringFeedbackStatus_(r, email, role);
         return copy;
       }),
   };
+}
+function tutoringFeedbackStatus_(r, email, role) {
+  var props = PropertiesService.getScriptProperties();
+  var reports = ["student", "tutor"].map(function (person) {
+    var report = JSON.parse(props.getProperty("tutoring-feedback:" + r.id + ":" + person) || "null");
+    // A changed participant must never inherit the previous person's private answers.
+    if (!report || report.email !== (person === "student" ? r.email : r.tutorEmail)) return null;
+    return { role: person, attended: report.attended, minutes: report.minutes, rating: report.rating,
+      covered: report.covered, notes: report.notes, submittedAt: report.submittedAt };
+  });
+  var student = reports[0], tutor = reports[1];
+  var result = {
+    mine: email === r.email ? student : email === r.tutorEmail ? tutor : null,
+    studentSubmitted: !!student, tutorSubmitted: !!tutor,
+    status: student && tutor
+      ? (student.attended === tutor.attended && student.minutes === tutor.minutes ? "confirmed" : "disputed")
+      : student || tutor ? "waiting" : "none"
+  };
+  if (role === "owner" || role === "manager") result.reports = reports.filter(function (report) { return !!report; });
+  return result;
+}
+function tutoringSubmitFeedback(input) {
+  input = input || {};
+  return locked_(function () {
+    var email = identity_(input.token), r = tutoringRead_(input.id);
+    if (!r || r.kind !== "request" || [r.email, r.tutorEmail].indexOf(email) < 0 ||
+        ["approved", "completed", "not-attended"].indexOf(r.status) < 0)
+      throw new Error("This session is not available for your account.");
+    if (!r.date || !r.start || !r.end || at_(r.date, r.end).getTime() > Date.now())
+      throw new Error("The post-session form opens after the session ends.");
+    var duration = (at_(r.date, r.end) - at_(r.date, r.start)) / 60000;
+    if (typeof input.attended !== "boolean") throw new Error("Choose whether the session happened.");
+    if (typeof input.minutes !== "number" || !isFinite(input.minutes) || input.minutes % 1 !== 0 ||
+        !isFinite(duration) || duration <= 0 || input.minutes > duration ||
+        (input.attended ? input.minutes < 1 : input.minutes !== 0))
+      throw new Error("Enter the minutes actually tutored, up to the scheduled duration. Use 0 for a missed session.");
+    if (input.attended && (typeof input.rating !== "number" || input.rating % 1 !== 0 || input.rating < 1 || input.rating > 5))
+      throw new Error("Choose a session rating from 1 to 5.");
+    if (!input.attended && ((input.rating !== undefined && input.rating !== null) || (input.covered !== undefined && input.covered !== "")))
+      throw new Error("Leave the rating and topics empty for a missed session.");
+    if (input.attended && typeof input.covered !== "string") throw new Error("Describe what you worked on.");
+    if (input.notes !== undefined && typeof input.notes !== "string") throw new Error("Enter a valid comment.");
+    var person = email === r.email ? "student" : "tutor";
+    var answer = { role: person, attended: input.attended, minutes: input.minutes,
+      rating: input.attended ? input.rating : null,
+      covered: input.attended ? clean_(input.covered, "topics covered", 500, true) : "",
+      notes: String(input.notes || "").trim() ? clean_(input.notes, "comment", 500, true) : "" };
+    var key = "tutoring-feedback:" + r.id + ":" + person;
+    var prior = JSON.parse(PropertiesService.getScriptProperties().getProperty(key) || "null");
+    if (prior) {
+      if (prior.email !== email || !Object.keys(answer).every(function (field) { return prior[field] === answer[field]; }))
+        throw new Error("You already submitted this session form. Contact the organizer for changes.");
+      return { saved: true };
+    }
+    answer.email = email;
+    answer.submittedAt = new Date().toISOString();
+    tutoringStore_(key, answer);
+    return { saved: true };
+  });
 }
 function tutoringApprove(input) {
   input = input || {};

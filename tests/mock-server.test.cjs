@@ -254,6 +254,34 @@ test('real tutoring permissions, pending match, attendance and partial hours wor
   assert.equal((await call('tutoringDashboard', student)).records.find(r => r.id === ids.pending).status, 'approved');
 });
 
+test('participants submit private post-session forms through HTTP without awarding attendance', async t => {
+  const { preview, call, rpc, login } = await setup(t, { seedDemo:true });
+  const student = await login(IDENTITIES.student), tutor = await login(IDENTITIES.tutor);
+  const owner = await login(IDENTITIES.owner), viewer = await login(IDENTITIES.viewer);
+  const id = preview.state.ids.attendance;
+  const answer = { token:student, id, attended:true, minutes:20, rating:5, covered:'Practiced tracing loops.', notes:'Private student comment.' };
+  const beforeMail = preview.snapshot().mail.length;
+  assert.equal((await call('tutoringSubmitFeedback', answer)).saved, true);
+  assert.equal((await call('tutoringSubmitFeedback', answer)).saved, true);
+  assert.equal((await rpc('tutoringSubmitFeedback', { ...answer, token:owner })).ok, false);
+  let session = (await call('tutoringDashboard', tutor)).records.find(r => r.id === id);
+  assert.equal(session.feedback.status, 'waiting');
+  assert.equal(session.feedback.mine, null);
+  assert.doesNotMatch(JSON.stringify(session.feedback), /Private student comment|Practiced tracing loops/);
+  await call('tutoringSubmitFeedback', { ...answer, token:tutor, rating:4, notes:'Private tutor comment.' });
+  session = (await call('tutoringDashboard', owner)).records.find(r => r.id === id);
+  assert.equal(session.feedback.status, 'confirmed');
+  assert.equal(session.feedback.reports.length, 2);
+  assert.equal(session.status, 'approved');
+  assert.equal(session.hours, undefined);
+  assert.equal(preview.snapshot().mail.length, beforeMail);
+  const visible = (await call('tutoringDashboard', viewer)).records.find(r => r.id === id);
+  assert.equal(visible.feedback.status, 'confirmed');
+  assert.equal(visible.feedback.reports, undefined);
+  await call('tutoringClose', owner, id, 'complete', { minutes:20 });
+  assert.equal((await call('tutoringDashboard', student)).records.find(r => r.id === id).hours, 1/3);
+});
+
 test('clock advance expires actual authentication and reset restores clean mock fixtures', async t => {
   const { preview, call, rpc, post, login } = await setup(t, { seedDemo:true });
   const token = await login(IDENTITIES.owner), before = preview.state.ids.completed;

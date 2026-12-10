@@ -754,6 +754,92 @@
             }).format(now);
             return r.date && r.end && (r.date < today || (r.date === today && r.end <= time));
           }
+          function feedbackResponse(parent, answer, title) {
+            const section = element("details");
+            section.append(element("summary", title), element("p", answer.attended
+              ? "Attended · " + answer.minutes + " minutes · Rating: " + answer.rating + "/5"
+              : "Session did not happen"));
+            if (answer.covered) section.append(element("p", "Topics covered: " + answer.covered));
+            if (answer.notes) section.append(element("p", "Notes: " + answer.notes));
+            parent.append(section);
+          }
+          function sessionFeedback(parent, r, admin) {
+            if (r.kind !== "request" || !r.feedback || !["approved", "completed", "not-attended"].includes(r.status)) return;
+            const feedback = r.feedback, panel = element("section");
+            panel.append(element("h4", "Post-session form"));
+            if (!sessionEnded(r)) {
+              panel.append(element("p", "The form opens after this session ends.", "muted"));
+              parent.append(panel); return;
+            }
+            const statuses = {
+              none: "Neither participant has submitted yet.",
+              waiting: "One participant has submitted. The other response is still needed.",
+              confirmed: "Both participants reported the same attendance and time." + (r.status === "approved" ? " The organizer still needs to record attendance." : ""),
+              disputed: "The two responses differ. The organizer will review them.",
+              saved: "Your form is saved. Refresh to see the confirmation status.",
+            };
+            panel.append(element("p", statuses[feedback.status] || statuses.none, "muted"));
+            if (admin) {
+              if (["owner", "manager"].includes(model.role))
+                (feedback.reports || []).forEach(answer => feedbackResponse(panel, answer,
+                  answer.role === "tutor" ? "Tutor response" : "Student response"));
+              parent.append(panel); return;
+            }
+            if (![r.email, r.tutorEmail].includes(model.email)) return;
+            if (feedback.mine) {
+              feedbackResponse(panel, feedback.mine, "Your saved response");
+              panel.append(element("p", "Contact Shlok if your response needs correcting.", "muted"));
+              parent.append(panel); return;
+            }
+            const form = element("form"), duration = (Number(r.end.slice(0, 2)) * 60 + Number(r.end.slice(3))) -
+              (Number(r.start.slice(0, 2)) * 60 + Number(r.start.slice(3)));
+            form.dataset.sessionFeedback = r.id;
+            function field(title, tag, name) {
+              const label = element("label", title), input = element(tag);
+              input.name = name; label.append(input); form.append(label); return input;
+            }
+            const attended = field("Did this tutoring session happen?", "select", "attended");
+            option(attended, "", "Choose an answer"); option(attended, "yes", "Yes"); option(attended, "no", "No");
+            attended.required = true;
+            const minutes = field("Minutes actually tutored", "input", "minutes");
+            minutes.type = "number"; minutes.min = "1"; minutes.max = String(duration); minutes.step = "1";
+            const rating = field("How helpful was the session?", "select", "rating");
+            option(rating, "", "Choose a rating");
+            [1, 2, 3, 4, 5].forEach(value => option(rating, String(value), value + (value === 1 ? " — Not helpful" : value === 5 ? " — Very helpful" : "")));
+            const covered = field("What did you work on or learn?", "textarea", "covered");
+            covered.maxLength = 500; covered.rows = 3;
+            const notes = field("Anything to improve or tell the organizer? (optional)", "textarea", "notes");
+            notes.maxLength = 500; notes.rows = 3;
+            function attendanceFields() {
+              [minutes, rating, covered].forEach(input => {
+                input.disabled = attended.value !== "yes"; input.required = attended.value === "yes";
+                input.parentElement && (input.parentElement.hidden = attended.value !== "yes");
+              });
+            }
+            attended.onchange = attendanceFields; attendanceFields();
+            form.append(element("p", "Your rating and notes are private to you and officers managing attendance. This form does not award points.", "muted"));
+            const submit = element("button", "Submit post-session form"); submit.type = "submit"; form.append(submit);
+            form.onsubmit = event => {
+              event.preventDefault();
+              action(async () => {
+                if (!["yes", "no"].includes(attended.value)) throw new Error("Choose whether the session happened.");
+                const answer = { attended: attended.value === "yes", minutes: attended.value === "yes" ? Number(minutes.value) : 0,
+                  rating: attended.value === "yes" ? Number(rating.value) : null,
+                  covered: attended.value === "yes" ? covered.value.trim() : "", notes: notes.value.trim() };
+                if (answer.attended && (!Number.isInteger(answer.minutes) || answer.minutes < 1 || answer.minutes > duration))
+                  throw new Error("Enter the minutes actually tutored, from 1 to " + duration + ".");
+                if (answer.attended && (!Number.isInteger(answer.rating) || answer.rating < 1 || answer.rating > 5 || !answer.covered))
+                  throw new Error("Choose a rating and describe what you worked on.");
+                if (answer.covered.length > 500 || answer.notes.length > 500) throw new Error("Keep each written answer to 500 characters.");
+                const currentToken = token, epoch = authEpoch;
+                await call("tutoringSubmitFeedback", { token: currentToken, id: r.id, ...answer });
+                if (currentToken !== token || epoch !== authEpoch) return;
+                feedback.mine = answer; feedback.status = "saved"; render();
+                await refreshAfterSubmission("Post-session form saved. The organizer will review attendance.");
+              });
+            };
+            panel.append(form); parent.append(panel);
+          }
           function card(r, admin) {
             const box = element("article", undefined, "card"),
               heading = element("h3", r.kind === "tutor" ? r.name : r.course);
@@ -839,6 +925,7 @@
                 );
               box.append(changes, element("p", "Opens an email to Shlok. Send your requested changes; your signup stays unchanged until they are processed.", "muted"));
             }
+            sessionFeedback(box, r, admin);
             if (admin) {
               if (r.mail.length || r.inviteStatus)
                 detail(
