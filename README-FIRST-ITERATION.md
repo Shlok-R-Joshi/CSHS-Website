@@ -15,6 +15,12 @@ This branch is a reviewable first iteration. It is not merged or deployed. Devel
 - After tutoring, each participant can fill out a post-session form with attendance, minutes, rating, topics and comments. The owner/managers review both responses and any disagreement before recording attendance. Private comments are not shared with the other participant, and forms do not automatically award hours or points.
 - Admin pages use compact lists with secondary information under **Details**. Presentation tools show one task at a time: send forms, review slides, upload slides or view published slides. Permissions and confirmation steps are unchanged.
 
+## General meeting slides
+
+Previous Meetings includes September 2026 and archive copies of the October 20 and November 17 decks. October and November omit attendance slides; the source decks and their sharing are unchanged. The December 15 source folder was empty as of December 9, 2026.
+
+Add general meeting archives under `presentations/` and link their viewers in `html/previous.html` through a pull request. CS Wednesday decks use the website's owner upload, review and publish controls after the Apps Script deployment is updated and the archive is enabled.
+
 ## Local mock preview
 
 ```sh
