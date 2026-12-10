@@ -418,7 +418,7 @@ test('booking keeps a draft for the same presenter after expiry but clears it wh
   }
 });
 
-test('dashboard filters use the loaded list; plans and history start collapsed', async () => {
+test('dashboard filters use the loaded list; details and history start collapsed', async () => {
   const h = app({
     verifyCode: [{ token: 'owner', organizer: true }],
     organizerBookings: [
@@ -435,9 +435,12 @@ test('dashboard filters use the loaded list; plans and history start collapsed',
   assert.equal(h.get('filter-pending').textContent, 'Needs approval (1)');
   assert.equal(h.get('filter-booked').textContent, 'Approved (1)');
   const all = descendants(h.get('organizer-bookings'));
-  const plans = all.filter((el) => el.children.some((child) => child.textContent === 'View plans'));
-  assert.equal(plans.length, 2);
-  assert(plans.every((el) => !el.open));
+  const details = all.filter((el) => el.className === 'signup-details');
+  assert.equal(details.length, 2, 'one disclosure per signup');
+  assert(details.every((el) => !el.open && el.children[0].textContent === 'Details'));
+  assert(details.every((el) => descendants(el).some(child => child.textContent === 'Edit')));
+  assert(details.every((el) => !descendants(el).some(child => child.textContent === 'Approve request')),
+    'approval stays outside the collapsed details');
   assert(!all.some((el) => el.textContent === 'Old cancelled test'));
   const calls = h.calls.length;
   await h.click('filter-pending');
@@ -458,6 +461,25 @@ test('dashboard filters use the loaded list; plans and history start collapsed',
   const children = history.children.length;
   history.fire('toggle');
   assert.equal(history.children.length, children);
+});
+
+test('compact organizer summaries keep all presenters and delivery warnings visible', async () => {
+  const h = app({
+    verifyCode: [{ token: 'owner', organizer: true }],
+    organizerBookings: [[{ ...reservation, confirmation: 'unknown', syncPending: true,
+      presenters: [{ name: 'First Presenter', email: 'first@henricostudents.org' },
+        { name: 'Second Presenter', email: 'second@henricostudents.org' }] }]]
+  });
+  await pause(); await h.click('verify');
+  const row = descendants(h.get('organizer-bookings')).find(el => el.className === 'signup-card');
+  assert(row.children.some(el => el.textContent === 'First Presenter, Second Presenter'));
+  const details = row.children.find(el => el.className === 'signup-details');
+  assert(!details.open);
+  assert(descendants(details).some(el => el.href === 'mailto:second@henricostudents.org'));
+  const notice = row.children.find(el => el.className === 'status');
+  assert.match(notice.textContent, /Calendar update pending/);
+  assert.match(notice.textContent, /Email delivery is unconfirmed/);
+  assert(!row.children.some(el => el.textContent === 'Cancel signup'));
 });
 
 test('stalled availability request releases loading controls and shows a retry path', async () => {

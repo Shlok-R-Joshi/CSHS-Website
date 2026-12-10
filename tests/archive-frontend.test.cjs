@@ -86,6 +86,81 @@ function sendButtons(p) {
   return descendants(p.$('delivery')).filter(element => element.tag === 'button' && element.textContent === 'Send post-Wednesday form');
 }
 
+test('owner task selector shows one task and preserves it on refresh without sending or publishing', async () => {
+  const h = backend(); completedSession(h);
+  const p = page(h, storage(saved(h))); await pause();
+  const panels = { forms:'forms-panel', review:'review-panel', upload:'owner-upload', published:'public-archive' };
+  for (const task of Object.keys(panels)) {
+    p.$('message').textContent = 'Previous task error';
+    p.$('owner-task').value = task; p.$('owner-task').onchange();
+    assert.equal(p.$('message').textContent, '', 'changing tasks clears the previous task message');
+    for (const [name, id] of Object.entries(panels)) assert.equal(p.$(id).hidden, name !== task, id);
+    await p.click('refresh-queue');
+    assert.equal(p.$(panels[task]).hidden, false, 'refresh preserves the current task');
+  }
+  assert.equal(p.calls.some(call => ['sendPresentationFeedback','reviewPresentation','publishPresentation'].includes(call.method)), false);
+  p.$('owner-task').value = 'forms'; p.$('owner-task').onchange();
+  p.$('owner-tools').open = false; p.$('owner-tools').ontoggle();
+  assert.equal(p.$('public-archive').hidden, false, 'closing owner controls returns to the public archive');
+  await p.click('sign-out');
+  assert.equal(p.$('public-archive').hidden, false);
+  assert.equal(p.$('moderation').hidden, true);
+  assert.equal(p.$('owner-task').value, 'forms');
+});
+
+test('completed forms collapse into history while uncertain delivery stays visible', async () => {
+  const h = backend(), bookings = [
+    { id:'sent-session', date:'2026-09-23', topic:'Sent topic', names:['Presenter A'] },
+    { id:'uncertain-session', date:'2026-09-30', topic:'Needs checking', names:['Presenter B'] },
+  ];
+  const p = page(h, storage(saved(h)), {
+    feedbackDashboard: () => ({ feedbackEnabled:true, bookings }),
+    feedbackDeliveryStatus: () => [
+      { bookingId:'sent-session', email:'a@henricostudents.org', name:'Presenter A', status:'sent' },
+      { bookingId:'uncertain-session', email:'b@henricostudents.org', name:'Presenter B', status:'unknown' },
+    ],
+  }); await pause();
+  const history = p.$('delivery').children.find(element => element.tag === 'details');
+  assert.match(history.children[0].textContent, /Sent forms & completed reflections \(1\)/);
+  assert.notEqual(history.open, true);
+  const active = p.$('delivery').children.filter(element => element.tag === 'article');
+  assert.equal(active.length, 1);
+  assert.ok(active[0].children.some(element => /Check the sent inbox/.test(element.textContent)));
+  assert.equal(sendButtons(p).length, 0);
+});
+
+test('review queue keeps published history collapsed and integrity problems visible', async () => {
+  const h = backend(), rows = [
+    { ...publishedRow(), id:'published', status:'published', fileName:'published.pdf', size:100 },
+    { ...publishedRow(), id:'broken', status:'changed', storedStatus:'published', fileName:'changed.pdf', size:100, integrityIssue:'The file changed.' },
+  ];
+  const p = page(h, storage(saved(h)), { presentationReviewQueue: () => rows }); await pause();
+  const history = p.$('queue').children.find(element => element.tag === 'details');
+  assert.match(history.children[0].textContent, /Published presentations \(1\)/);
+  assert.notEqual(history.open, true);
+  const active = p.$('queue').children.filter(element => element.tag === 'article');
+  assert.equal(active.length, 1);
+  assert.ok(active[0].children.some(element => /The file changed/.test(element.textContent)));
+  assert.equal(descendants(active[0]).some(element => element.textContent === 'Approve and publish'), false);
+});
+
+test('collapsed review still requires both a review confirmation and notes before publishing', async () => {
+  const h = backend(), row = { ...publishedRow(), id:'pending', revision:1, bookingId:'session', status:'pending_review', fileName:'slides.pdf', size:100 };
+  const p = page(h, storage(saved(h)), { presentationReviewQueue: () => [row], reviewPresentation: () => ({}), publishPresentation: () => ({}) }); await pause();
+  const review = p.$('queue').children[0].children.find(element => element.tag === 'details');
+  assert.notEqual(review.open, true);
+  const elements = descendants(review), button = elements.find(element => element.textContent === 'Approve and publish');
+  const checkbox = elements.find(element => element.tag === 'input' && element.type === 'checkbox');
+  const notes = elements.find(element => element.tag === 'textarea');
+  button.onclick(); await pause();
+  assert.equal(p.calls.some(call => call.method === 'reviewPresentation'), false);
+  checkbox.checked = true; button.onclick(); await pause();
+  assert.equal(p.calls.some(call => call.method === 'reviewPresentation'), false);
+  notes.value = 'Reviewed all slides for school use.'; button.onclick(); await pause();
+  assert.equal(p.calls.filter(call => call.method === 'reviewPresentation').length, 1);
+  assert.equal(p.calls.filter(call => call.method === 'publishPresentation').length, 1);
+});
+
 test('owner signs in and explicitly sends the form once to both presenters, never on load or refresh', async () => {
   const h = backend(), booking = completedSession(h), store = storage(), p = page(h, store); await pause();
   assert.equal(sendButtons(p).length, 0);

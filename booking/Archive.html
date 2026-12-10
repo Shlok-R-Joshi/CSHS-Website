@@ -20,6 +20,9 @@
     .muted { color: #bbc8dc; } .status { font-weight: 600; } #message { white-space: pre-wrap; color: #ffdb9b; }
     .notice { padding: 14px; border-left: 3px solid #80aaff; background: #182231; }
     details { margin-top: 24px; } summary { cursor: pointer; font-weight: 600; padding: 12px 0; }
+    #moderation article { border: 0; border-bottom: 1px solid #3c4b60; border-radius: 0; padding: 16px 0; background: none; }
+    #moderation article h3 { margin: 0 0 6px; } #moderation article p { margin: 6px 0; }
+    #moderation details { margin-top: 12px; } #owner-task { max-width: 320px; }
     [hidden] { display: none !important; } :focus-visible { outline: 3px solid #aaccff; outline-offset: 3px; }
     @media(max-width: 520px) { body { padding: 14px; } article, .panel { padding: 16px; } }
   </style>
@@ -29,11 +32,8 @@
   <h1>CS Wednesday presentations</h1>
   <p class="muted">Explore slides from past sessions right here. If a viewer asks you to sign in, use your school Google account and refresh. Slides remain school-only.</p>
   <p id="message" role="status" aria-live="polite"></p>
-  <div id="published" class="cards" aria-label="Published presentations"></div>
-  <button id="refresh" class="secondary">Refresh presentations</button>
   <details id="owner-tools">
-    <summary>Send forms and manage presentations</summary>
-    <p>Only Shlok can send presenter forms, review slides and publish presentations. Uploading a file does not publish it.</p>
+    <summary>Manage CS Wednesdays</summary>
     <section id="verification" class="panel">
       <h2>Owner sign-in</h2>
       <form id="send-code">
@@ -48,22 +48,36 @@
       </form>
     </section>
     <section id="moderation" hidden>
-      <div class="actions"><button id="refresh-queue" class="secondary">Refresh owner tools</button><button id="sign-out" class="secondary">Sign out</button></div>
-      <section class="panel" aria-labelledby="send-forms-heading">
+      <div class="actions"><button id="refresh-queue" class="secondary">Refresh</button><button id="sign-out" class="secondary">Sign out</button></div>
+      <label for="owner-task">Manage</label>
+      <select id="owner-task">
+        <option value="forms">Send forms</option>
+        <option value="review">Review slides</option>
+        <option value="upload">Upload slides</option>
+        <option value="published">Published slides</option>
+      </select>
+      <section id="forms-panel" aria-labelledby="send-forms-heading">
         <h2 id="send-forms-heading">Send post-Wednesday forms</h2>
-        <p>After a session ends, click its button to email each presenter their reflection and slide-upload link. Emails are sent only when you click. You can also send forms for older sessions.</p>
+        <p class="muted">Choose a completed session. Forms are emailed only when you click Send.</p>
         <div id="delivery"></div>
       </section>
-      <form id="owner-upload" class="panel">
-        <h2>Upload slides for a completed session</h2>
+      <section id="review-panel" hidden>
+        <h2>Review slides</h2>
+        <div id="queue" aria-label="Submitted presentations"></div>
+      </section>
+      <form id="owner-upload" hidden>
+        <h2>Upload slides</h2>
         <label for="booking">Presentation</label><select id="booking" required></select>
         <label for="slides">PDF or PowerPoint file (up to 10 MB)</label><input id="slides" type="file" accept=".pdf,.ppt,.pptx" required />
         <p class="muted">This saves a private submission for review.</p>
         <div class="actions"><button>Upload for review</button></div>
       </form>
-      <div id="queue" aria-label="Submitted presentations"></div>
     </section>
   </details>
+  <section id="public-archive">
+    <div id="published" class="cards" aria-label="Published presentations"></div>
+    <button id="refresh" class="secondary">Refresh presentations</button>
+  </section>
 </main>
 <script>
 (() => {
@@ -90,6 +104,15 @@
   let token = '', busy = false, embedId = '', requestId = crypto.randomUUID();
   const live = !!(window.google && google.script && google.script.run);
   function node(tag, text, className) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (className) e.className = className; return e; }
+  function details(parent, title) { const section = node('details'); section.append(node('summary', title)); parent.append(section); return section; }
+  function showTask() {
+    const task = $('owner-task').value || 'forms';
+    $('forms-panel').hidden = task !== 'forms';
+    $('review-panel').hidden = task !== 'review';
+    $('owner-upload').hidden = task !== 'upload';
+    $('public-archive').hidden = !$('moderation').hidden && $('owner-tools').open && task !== 'published';
+    resize();
+  }
   function message(text) { $('message').textContent = text; resize(); }
   function call(method, ...args) {
     if (!live) return Promise.reject(new Error('Open this page through the CSHS website, or use the local mock preview.'));
@@ -98,7 +121,7 @@
       google.script.run.withSuccessHandler(value => { clearTimeout(timer); resolve(value); }).withFailureHandler(error => { clearTimeout(timer); reject(error); })[method](...args);
     });
   }
-  function logout(clearStored = true) { token = ''; if (clearStored) forgetAuth(); $('moderation').hidden = true; $('verification').hidden = false; $('send-code').hidden = false; $('verify-code').hidden = true; $('queue').replaceChildren(); $('booking').replaceChildren(); $('delivery').replaceChildren(); $('email').value = ''; $('code').value = ''; $('owner-upload').reset(); }
+  function logout(clearStored = true) { token = ''; if (clearStored) forgetAuth(); $('moderation').hidden = true; $('verification').hidden = false; $('send-code').hidden = false; $('verify-code').hidden = true; $('queue').replaceChildren(); $('booking').replaceChildren(); $('delivery').replaceChildren(); $('email').value = ''; $('code').value = ''; $('owner-upload').reset(); $('owner-task').value = 'forms'; showTask(); }
   async function action(work) {
     if (busy) return; const activeToken = token; busy = true; document.querySelectorAll('button, input, select, textarea').forEach(b => b.disabled = true);
     try { message(''); await work(); } catch(e) { if (activeToken && token !== activeToken) return; if (/Verification expired|Verify your school email/.test(e.message || '')) logout(); message(e.message || String(e)); }
@@ -136,42 +159,52 @@
     }); resize();
   }
   function control(parent, text, handler, secondary) { const button = node('button',text,secondary ? 'secondary' : ''); button.type = 'button'; button.onclick = () => action(handler); parent.append(button); return button; }
+  async function sendForms(bookingId) {
+    const activeToken = token;
+    let result;
+    try { result = await call('sendPresentationFeedback', activeToken, bookingId); }
+    catch (error) {
+      if (token !== activeToken) return;
+      try { await queue(); } catch (_) {}
+      throw error;
+    }
+    if (token !== activeToken) return;
+    await queue();
+    if (token !== activeToken) return;
+    const parts = ['Sent ' + result.sent + ' form email' + (result.sent === 1 ? '.' : 's.')];
+    if (result.alreadySent) parts.push(result.alreadySent + ' already sent.');
+    if (result.submitted) parts.push(result.submitted + ' already submitted.');
+    if (result.uncertain) parts.push(result.uncertain + ' uncertain deliveries: check the sent inbox before taking further action.');
+    if (result.pending) parts.push(result.pending + ' not sent because the email quota was reached. Try again later for those presenters.');
+    message(parts.join(' '));
+  }
   function deliveryPanel(dashboard, delivery) {
+    const completed = [], labels = { ready:'Not sent', submitted:'Reflection submitted', sent:'Email sent', sending:'Delivery uncertain', unknown:'Delivery uncertain' };
     $('delivery').replaceChildren();
     if (!dashboard.feedbackEnabled) $('delivery').append(node('p','Form emailing is not enabled yet. Complete the owner setup before sending.','notice'));
-    if (!dashboard.bookings.length) $('delivery').append(node('p','No completed presentations are available yet.'));
+    if (!dashboard.bookings.length) {
+      $('delivery').append(node('p','No completed presentations are available yet.'));
+      return;
+    }
     dashboard.bookings.forEach(booking => {
-      const card = node('article');
-      card.append(node('h3',dateLabel(booking.date) + ' — ' + booking.topic));
       const recipients = delivery.filter(job => job.bookingId === booking.id);
-      const labels = { ready:'Not sent', submitted:'Reflection submitted', sent:'Email sent', sending:'Delivery uncertain', unknown:'Delivery uncertain' };
-      recipients.forEach(job => card.append(node('p',(job.name ? job.name + ' · ' : '') + job.email + ': ' + (labels[job.status] || job.status))));
-      if (recipients.some(job => job.status === 'sending' || job.status === 'unknown'))
-        card.append(node('p','Check the sent inbox for uncertain deliveries. Those recipients will not be emailed again from this button.','notice'));
-      if (!recipients.length) card.append(node('p','Sending is unavailable for this session. Refresh owner tools to check its current status.','muted'));
-      if (dashboard.feedbackEnabled && recipients.some(job => job.status === 'ready')) {
-        control(card,'Send post-Wednesday form',async () => {
-          const activeToken = token;
-          let result;
-          try { result = await call('sendPresentationFeedback',activeToken,booking.id); }
-          catch (error) {
-            if (token !== activeToken) return;
-            try { await queue(); } catch (_) {}
-            throw error;
-          }
-          if (token !== activeToken) return;
-          await queue();
-          if (token !== activeToken) return;
-          const parts = ['Sent ' + result.sent + ' form email' + (result.sent === 1 ? '.' : 's.')];
-          if (result.alreadySent) parts.push(result.alreadySent + ' already sent.');
-          if (result.submitted) parts.push(result.submitted + ' already submitted.');
-          if (result.uncertain) parts.push(result.uncertain + ' uncertain deliveries: check the sent inbox before taking further action.');
-          if (result.pending) parts.push(result.pending + ' not sent because the email quota was reached. Try again later for those presenters.');
-          message(parts.join(' '));
-        });
+      const ready = recipients.filter(job => job.status === 'ready');
+      const uncertain = recipients.some(job => job.status === 'sending' || job.status === 'unknown');
+      const card = node('article');
+      card.append(node('h3',booking.topic), node('p',dateLabel(booking.date) + ' · ' + (booking.names || []).join(', '),'muted'));
+      const recipientDetails = details(card, 'Presenter status (' + recipients.length + ')');
+      recipients.forEach(job => recipientDetails.append(node('p',(job.name ? job.name + ' · ' : '') + job.email + ': ' + (labels[job.status] || job.status))));
+      if (uncertain) card.append(node('p','Check the sent inbox for uncertain deliveries. Those recipients will not be emailed again from this button.','notice'));
+      if (!recipients.length) card.append(node('p','Sending is unavailable for this session. Refresh to check its status.','muted'));
+      if (ready.length) {
+        card.append(node('p',ready.length + ' presenter' + (ready.length === 1 ? '' : 's') + ' waiting for the form.','muted'));
+        if (dashboard.feedbackEnabled) control(card,'Send post-Wednesday form',() => sendForms(booking.id));
       }
-      $('delivery').append(card);
+      if (recipients.length && !ready.length && !uncertain) completed.push(card);
+      else $('delivery').append(card);
     });
+    if (completed.length === dashboard.bookings.length) $('delivery').append(node('p','No forms need sending.','muted'));
+    if (completed.length) details($('delivery'),'Sent forms & completed reflections (' + completed.length + ')').append(...completed);
   }
   async function queue() {
     const activeToken = token;
@@ -181,30 +214,47 @@
     if (!activeToken || token !== activeToken) return;
     const [rows, dashboard, delivery] = results;
     const selectedBooking = $('booking').value;
-    $('verification').hidden = true; $('moderation').hidden = false; $('queue').replaceChildren(); $('booking').replaceChildren();
+    $('verification').hidden = true; $('moderation').hidden = false; $('owner-tools').open = true; $('booking').replaceChildren();
     const placeholder = node('option','Choose a completed presentation'); placeholder.value = ''; $('booking').append(placeholder);
     dashboard.bookings.forEach(b => { const o = node('option',dateLabel(b.date) + ' — ' + b.topic); o.value = b.id; $('booking').append(o); });
     if(dashboard.bookings.some(b=>b.id===selectedBooking))$('booking').value=selectedBooking;
-    if (!rows.length) $('queue').append(node('p','No slide submissions are waiting for review.','notice'));
     deliveryPanel(dashboard,delivery);
+    reviewPanel(rows);
+    showTask();
+  }
+  function reviewPanel(rows) {
+    const history = [];
+    $('queue').replaceChildren();
     rows.forEach(r => {
+      const card = reviewCard(r);
+      if ((r.storedStatus || r.status) === 'published' && !r.integrityIssue) history.push(card);
+      else $('queue').append(card);
+    });
+    if (rows.length === history.length) $('queue').append(node('p','No slides need review.','muted'));
+    if (history.length) details($('queue'),'Published presentations (' + history.length + ')').append(...history);
+  }
+  function reviewCard(r) {
       const card = node('article');
-      card.append(node('h2',r.topic), node('p',dateLabel(r.date) + ' · ' + (r.presenters || []).join(', '),'muted'), node('p',r.fileName + ' · ' + Math.ceil(r.size / 1024) + ' KB'),node('p',r.status.replace(/_/g,' '),'status'));
-      const links = node('div',undefined,'actions'); link(links,'Open submitted slides',r.previewUrl); link(links,'Download for review',r.downloadUrl); card.append(links);
-      if (r.review && r.review.notes) card.append(node('p','Review: ' + r.review.notes));
+      card.append(node('h3',r.topic), node('p',dateLabel(r.date) + ' · ' + (r.presenters || []).join(', '),'muted'), node('p',r.status.replace(/_/g,' '),'status'));
       if (r.integrityIssue) card.append(node('p',r.integrityIssue + ' This version cannot be published. Upload a replacement if needed.','notice'));
+      const storedStatus = r.storedStatus || r.status;
+      const review = details(card, storedStatus === 'published' || storedStatus === 'unpublishing' ? 'Manage presentation' : 'Review slides');
+      review.append(node('p',r.fileName + ' · ' + Math.ceil(r.size / 1024) + ' KB'));
+      const links = node('div',undefined,'actions'); link(links,'Open submitted slides',r.previewUrl); link(links,'Download for review',r.downloadUrl); review.append(links);
+      if (r.review && r.review.notes) review.append(node('p','Previous review: ' + r.review.notes));
       const reflections=node('div');
-      control(card,'View private presenter reflections',async()=>{
-        const answers=await call('presenterFeedbackForOwner',token,r.bookingId);reflections.replaceChildren();
+      control(review,'View private presenter reflections',async()=>{
+        const activeToken = token, answers=await call('presenterFeedbackForOwner',activeToken,r.bookingId);
+        if (token !== activeToken) return;
+        reflections.replaceChildren();
         if(!answers.length)reflections.append(node('p','No reflections have been submitted yet.'));
         answers.forEach(a=>{const item=node('div',undefined,'panel');item.append(node('h3',a.email),node('p','Rating: '+a.rating+'/5 · Preparation: '+a.preparationHours+' hours'),node('p','Went well: '+a.wentWell),node('p','Next time: '+a.improveNextTime),node('p','Learned: '+a.learned),node('p','Consultant of the Week: '+a.cow.replace(/_/g,' ')));reflections.append(item);});resize();
-      },true);card.append(reflections);
-      const storedStatus = r.storedStatus || r.status;
+      },true);review.append(reflections);
       if (storedStatus === 'published' || storedStatus === 'unpublishing') {
-        control(card,'Remove from published archive',async () => { await call('unpublishPresentation',token,r.id); await queue(); await published(); message('Presentation removed from the archive.'); },true);
+        control(review,'Remove from published archive',async () => { await call('unpublishPresentation',token,r.id); await queue(); await published(); message('Presentation removed from the archive.'); },true);
       } else if (!r.integrityIssue) {
-        const label = node('label'); const reviewed = node('input'); reviewed.type='checkbox'; label.append(reviewed,document.createTextNode('I opened and reviewed every slide for school-appropriate content and personal information.')); card.append(label);
-        const notesLabel = node('label','Review notes'); const notes = node('textarea'); notes.rows=3; notes.maxLength=1200; notes.id='notes-'+r.id; notesLabel.htmlFor=notes.id; card.append(notesLabel,notes);
+        const label = node('label'); const reviewed = node('input'); reviewed.type='checkbox'; label.append(reviewed,document.createTextNode('I reviewed every slide for school-appropriate content and personal information.')); review.append(label);
+        const notesLabel = node('label','Review notes'); const notes = node('textarea'); notes.rows=3; notes.maxLength=1200; notes.id='notes-'+r.id; notesLabel.htmlFor=notes.id; review.append(notesLabel,notes);
         const actions=node('div',undefined,'actions');
         control(actions,'Approve and publish',async () => {
           if (!reviewed.checked || !notes.value.trim()) throw new Error('Review every slide and add a short review note before publishing.');
@@ -216,10 +266,9 @@
           if (!notes.value.trim()) throw new Error('Describe what needs to change.');
           await call('reviewPresentation',{token,id:r.id,revision:r.revision,decision:'needs_changes',notes:notes.value});
           await queue(); message('Marked as needing changes. The presentation remains private.');
-        },true); card.append(actions);
+        },true); review.append(actions);
       }
-      $('queue').append(card);
-    }); resize();
+      return card;
   }
   $('send-code').onsubmit=e=>{e.preventDefault();action(async()=>{await call('requestCode',$('email').value);$('send-code').hidden=true;$('verify-code').hidden=false;message('Check your school email for the verification code.');$('code').focus();});};
   $('verify-code').onsubmit=e=>{e.preventDefault();action(async()=>{const result=await call('verifyCode',$('email').value,$('code').value);token=result.token;rememberAuth(result,$('email').value);await queue();});};
@@ -231,6 +280,8 @@
     if (!next || next.token !== token) logout(false);
   });
   $('refresh').onclick=()=>action(published); $('refresh-queue').onclick=()=>action(queue);
+  $('owner-task').onchange=()=>{ message(''); showTask(); };
+  $('owner-tools').ontoggle=showTask;
   $('slides').onchange=()=>{requestId=crypto.randomUUID();};
   $('booking').onchange=()=>{requestId=crypto.randomUUID();};
   $('owner-upload').onsubmit=e=>{e.preventDefault();action(async()=>{

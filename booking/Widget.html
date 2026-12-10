@@ -366,17 +366,18 @@
         font-size: 19px;
       }
       .signup-card {
-        padding: 22px;
-        margin-top: 14px;
-        background: #181f2c;
-        border: 1px solid #3f4d65;
-        border-radius: 12px;
+        padding: 18px 0;
+        margin: 0;
+        background: transparent;
+        border: 0;
+        border-bottom: 1px solid #3f4d65;
+        border-radius: 0;
         overflow-wrap: anywhere;
       }
       .signup-card h3 {
-        font-size: 21px;
+        font-size: 19px;
         line-height: 1.5;
-        margin: 10px 0;
+        margin: 6px 0 4px;
       }
       .signup-top {
         display: flex;
@@ -407,14 +408,13 @@
       .signup-grid {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 20px;
-        margin-top: 20px;
+        gap: 12px;
+        margin-top: 12px;
       }
       .signup-label {
         display: block;
-        font-size: 12px;
-        text-transform: uppercase;
-        letter-spacing: 0.07em;
+        font-size: 13px;
+        font-weight: 600;
         color: #b3c4e2;
         margin-bottom: 6px;
       }
@@ -424,7 +424,10 @@
         font-size: 15px;
       }
       .signup-card .actions {
-        padding-top: 18px;
+        margin-top: 12px;
+      }
+      .signup-details .actions {
+        padding-top: 12px;
         border-top: 1px solid #3f4d65;
       }
       .signup-card .actions button {
@@ -437,9 +440,7 @@
         background: #35232c;
       }
       .signup-details {
-        margin-top: 20px;
-        border-top: 1px solid #3f4d65;
-        padding-top: 15px;
+        margin-top: 12px;
       }
       .signup-details summary,
       .organizer-history > summary {
@@ -522,40 +523,16 @@
         color: #ffe0a0;
         border-color: #98782f;
       }
-      .signup-details {
-        margin-top: 12px;
-        padding-top: 8px;
-      }
-      .signup-details > summary {
-        display: inline-block;
-        padding: 8px 14px;
-        border: 1px solid #53647f;
-        border-radius: 8px;
-      }
-      .signup-details > summary::before {
-        content: '+ ';
-      }
-      .signup-details[open] > summary::before {
-        content: '− ';
-      }
-      .signup-card h3 {
-        font-size: 19px;
-        margin: 8px 0 4px;
-      }
-      .signup-card .actions {
-        margin-top: 14px;
-        padding-top: 14px;
-      }
       .signup-contact {
-        display: inline-block;
-        margin-bottom: 8px;
+        display: block;
+        margin-top: 8px;
       }
       @media (max-width: 600px) {
         #organizer-section {
           padding: 18px;
         }
         .signup-card {
-          padding: 16px;
+          padding: 16px 0;
         }
         .signup-grid {
           grid-template-columns: 1fr;
@@ -752,13 +729,13 @@
     >
       <div class="organizer-header">
         <div>
-          <h2 id="organizer-heading" tabindex="-1">CS Wednesday dashboard</h2>
+          <h2 id="organizer-heading" tabindex="-1">Manage CS Wednesdays</h2>
         </div>
         <button type="button" id="organizer-refresh">Refresh</button>
       </div>
       <div class="status" id="organizer-status" role="status" aria-live="polite"></div>
       <form id="edit-form" class="summary" hidden>
-        <h3>Organizer: edit reservation</h3>
+        <h3>Edit signup</h3>
         <p class="note" id="edit-date"></p>
         <label for="edit-name">Submitting presenter's name</label>
         <input id="edit-name" maxlength="100" required />
@@ -1343,88 +1320,50 @@
           if (!rows.length) $('my-bookings').textContent = 'No upcoming reservations.';
           rows.forEach((r) => bookingRow(r, $('my-bookings'), false));
         }
-        // Build a reservation card for a student or organizer.
+        function element(tag, text, className) {
+          const node = document.createElement(tag);
+          if (text !== undefined) node.textContent = text;
+          if (className) node.className = className;
+          return node;
+        }
+        function bookingField(parent, label, value) {
+          const block = element('div');
+          block.append(element('span', label, 'signup-label'),
+            element('div', value || 'Not provided', 'signup-value'));
+          parent.append(block);
+        }
+        function deliveryLabel(status) {
+          return {
+            sent: 'Sent', pending: 'Queued', unknown: 'Unconfirmed — check inbox',
+            sending: 'Unconfirmed — check inbox', skipped: 'Not sent — signup inactive'
+          }[status] || 'Not recorded';
+        }
+        // Keep the summary and next action visible; put supporting details together.
         function bookingRow(r, container, asOrganizer) {
-          const row = document.createElement('div');
-          row.className = asOrganizer ? 'signup-card' : 'summary';
+          const row = element('div', undefined, asOrganizer ? 'signup-card' : 'summary');
+          let details;
           if (asOrganizer) {
-            const top = document.createElement('div');
-            top.className = 'signup-top';
-            const date = document.createElement('span');
-            date.className = 'signup-date';
-            date.textContent = pretty(r.date);
-            const badge = document.createElement('span');
-            badge.className = 'signup-state ' + r.status;
-            badge.textContent =
-              r.status === 'cancelled'
-                ? 'Cancelled'
-                : r.status === 'pending'
-                  ? 'Awaiting approval'
-                  : 'Approved';
-            top.append(date, badge);
-            row.append(top);
-            const title = document.createElement('h3');
-            title.textContent = r.topic;
-            row.append(title);
-            const person = document.createElement('p');
-            person.textContent = r.name;
-            row.append(person);
-            const plans = document.createElement('details');
-            plans.className = 'signup-details';
-            const planSummary = document.createElement('summary');
-            planSummary.textContent = 'View plans';
-            plans.append(planSummary);
-            (r.presenters || [{ name: r.name, email: r.email }]).forEach((presenter) => {
-              const email = document.createElement('a');
+            const people = r.presenters || [{ name: r.name, email: r.email }];
+            const top = element('div', undefined, 'signup-top');
+            top.append(element('span', pretty(r.date), 'signup-date'),
+              element('span', { cancelled: 'Cancelled', pending: 'Needs approval', booked: 'Approved' }[r.status] || r.status,
+                'signup-state ' + r.status));
+            row.append(top, element('h3', r.topic), element('p', people.map(person => person.name).join(', ')));
+            details = element('details', undefined, 'signup-details');
+            details.append(element('summary', 'Details'));
+            people.forEach((presenter) => {
+              const email = element('a', presenter.name + ' · ' + presenter.email, 'signup-contact');
               email.href = 'mailto:' + presenter.email;
-              email.textContent = presenter.name + ' · ' + presenter.email;
-              email.className = 'signup-contact';
-              plans.append(email);
+              details.append(email);
             });
-            const grid = document.createElement('div');
-            grid.className = 'signup-grid';
-            const field = (parent, label, value) => {
-              const block = document.createElement('div'),
-                key = document.createElement('span'),
-                text = document.createElement('div');
-              key.className = 'signup-label';
-              key.textContent = label;
-              text.className = 'signup-value';
-              text.textContent = value || 'Not provided';
-              block.append(key, text);
-              parent.append(block);
-            };
-            field(grid, 'Activity plan', r.activity);
-            field(grid, 'Meeting outline', r.details);
-            plans.append(grid);
-            row.append(plans);
-            const delivery = document.createElement('details');
-            delivery.className = 'signup-details';
-            const summary = document.createElement('summary');
-            summary.textContent = 'Email status';
-            delivery.append(summary);
-            const info = document.createElement('div');
-            info.className = 'signup-grid';
-            const readable = (s) =>
-              s === 'sent'
-                ? 'Sent'
-                : s === 'pending'
-                  ? 'Queued — automatic retry'
-                  : s === 'unknown' || s === 'sending'
-                    ? 'Delivery unconfirmed — check inbox'
-                    : s === 'skipped'
-                      ? 'Not sent — reservation no longer active'
-                      : 'Not recorded for this older signup';
-            field(info, 'Submission email', readable(r.submission));
-            field(
-              info,
-              'Approval email',
-              r.status === 'pending' ? 'Not sent — awaiting approval' : readable(r.confirmation)
-            );
-            field(info, 'Organizer notification', readable(r.notification));
-            field(info, 'Reservation reference', r.id);
-            delivery.append(info);
-            row.append(delivery);
+            const grid = element('div', undefined, 'signup-grid');
+            bookingField(grid, 'Activity plan', r.activity);
+            bookingField(grid, 'Meeting outline', r.details);
+            bookingField(grid, 'Submission email', deliveryLabel(r.submission));
+            bookingField(grid, 'Approval email', r.status === 'pending' ? 'Awaiting approval' : deliveryLabel(r.confirmation));
+            bookingField(grid, 'Organizer notification', deliveryLabel(r.notification));
+            bookingField(grid, 'Reference', r.id);
+            details.append(grid);
           } else {
             const title = document.createElement('h3');
             title.textContent = pretty(r.date) + ' · ' + r.topic;
@@ -1444,7 +1383,9 @@
           status.setAttribute('role', 'status');
           status.setAttribute('aria-live', 'polite');
           row.append(status);
-          if (r.syncPending) status.textContent = 'Calendar update pending.';
+          status.textContent = [r.syncPending ? 'Calendar update pending.' : '',
+            asOrganizer && [r.submission, r.confirmation, r.notification].some(value => ['unknown', 'sending'].includes(value))
+              ? 'Email delivery is unconfirmed. Check the sent inbox before retrying.' : ''].filter(Boolean).join(' ');
           if (!asOrganizer) {
             const note = document.createElement('p');
             note.className = 'note';
@@ -1470,6 +1411,7 @@
             return;
           }
           if (asOrganizer && (r.status === 'cancelled' || dashboardRole === 'viewer')) {
+            row.append(details);
             container.append(row);
             return;
           }
@@ -1579,8 +1521,11 @@
             }, status)
           );
           rowButtons.push(edit, cancel, confirm, keep);
-          actions.append(edit, cancel, confirm, keep);
-          row.append(actions);
+          const secondary = element('div', undefined, 'actions');
+          secondary.append(edit, cancel, confirm, keep);
+          details.append(secondary);
+          if (actions.children.length) row.append(actions);
+          row.append(details);
           container.append(row);
         }
         async function loadOrganizer() {

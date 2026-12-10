@@ -104,7 +104,7 @@ function app(options = {}) {
       createTextNode: (text) => text,
       querySelector: (selector) => selector === "select.course" ? course : get("other-course"),
       querySelectorAll: (selector) => selector === ".page"
-        ? ["help", "tutor", "mine", "admin"].map(get)
+        ? ["help", "volunteer", "mine", "organizer"].map(get)
         : selector === "button" ? all.filter((e) => e.tag === "button") : [],
     },
     google: { script: { run: runner, url: { getLocation: (fn) => fn({ parameter: {} }) } } },
@@ -267,6 +267,34 @@ function session(overrides = {}) {
   };
 }
 
+test("officers open directly in management without the student introduction", async () => {
+  for (const role of ["owner", "manager", "viewer", ""]) {
+    const h = app();
+    await signIn(h, { email:"person@henricostudents.org", role, records:[] });
+    assert.equal(h.get("organizer").hidden, !role);
+    assert.equal(h.get("help").hidden, !!role);
+    assert.equal(h.get("tutoring-intro").hidden, !!role);
+    assert.equal(h.get("tutoring-steps").hidden, !!role);
+    h.get("signout").onclick();
+    assert.equal(h.get("tutoring-steps").hidden, false);
+  }
+});
+
+test("admin rows keep reference and cancellation controls behind Details", async () => {
+  const h = app(); h.get("filter").value = "attendance";
+  await signIn(h, { email:"owner@henricostudents.org", role:"owner", now:"2026-10-07T16:25:00Z", records:[session()] });
+  const row = h.get("admin-list").children[0];
+  const details = row.children.find(e => e.tag === "details" && e.children[0].textContent === "Details");
+  const task = row.children.find(e => e.tag === "details" && e.children[0].textContent === "Review & record attendance");
+  assert.ok(details); assert.ok(task);
+  assert.equal(details.open, undefined); assert.equal(task.open, undefined);
+  assert.equal(row.children.some(e => e.tag === "a" || e.tag === "button"), false);
+  assert.ok(details.querySelectorAll("*").some(e => e.textContent === "Cancel session"));
+  assert.ok(details.querySelectorAll("*").some(e => e.textContent === "Email & invitation status"));
+  assert.ok(task.querySelectorAll("*").some(e => e.textContent === "Record attendance"));
+  assert.equal(task.querySelectorAll("*").some(e => e.textContent === "Cancel session"), false);
+});
+
 test("students see useful next steps while waiting for a match or invitation", async () => {
   const h = app();
   await signIn(h, {
@@ -301,9 +329,10 @@ test("matching offers only tutors with an eligible course and shared availabilit
   });
   const select = h.all.find(e => e.name === "tutorId");
   assert.deepEqual(select.children.map(e => e.value), ["eligible"]);
-  assert.match(select.children[0].textContent, /Wednesday A lunch/);
+  assert.equal(select.children[0].textContent, "Eligible Tutor");
   const period = h.all.find(e => e.name === "period");
   assert.deepEqual(period.children.map(e => String(e.value)), ["0"]);
+  assert.equal(period.children[0].textContent, "A lunch");
   assert(!h.all.some(e => e.name === "room"), "approval no longer asks the organizer to assign a room");
 });
 
@@ -331,7 +360,7 @@ test("matched participants get a direct email link and meeting-place guidance wi
     ["tutor@henricostudents.org", "student@henricostudents.org", "Email student"],
   ]) {
     const h = app();
-    await signIn(h, { email, role: "", records: [session({ room: undefined })] });
+    await signIn(h, { email, role: "", now: "2026-10-06T16:00:00Z", records: [session({ room: undefined })] });
     const nodes = h.get("my-list").querySelectorAll("*"), text = nodes.map(e => e.textContent).join("\n");
     assert.match(text, /Email each other to agree where to meet/);
     assert.doesNotMatch(text, /undefined|Previously recorded meeting place/);
