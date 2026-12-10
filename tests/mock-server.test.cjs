@@ -8,8 +8,8 @@ const crypto = require('node:crypto');
 const { createMockServer, NOW, MAX_BODY, IDENTITIES, rewriteHTML } = require('../scripts/mock-server.cjs');
 const { pdfFixture, pptxFixture } = require('./helpers/mock-services.cjs');
 
-async function setup(t) {
-  const preview = createMockServer(), origin = await preview.listen(0);
+async function setup(t, options = {}) {
+  const preview = createMockServer(options), origin = await preview.listen(0);
   t.after(() => preview.close());
   async function post(route, data) {
     const response = await fetch(origin + route, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSHS-Mock': '1' }, body: JSON.stringify(data) });
@@ -34,6 +34,40 @@ function reflection(token, bookingId, bytes = pdfFixture(), name = 'mock-slides.
     learned: 'How to explain a model clearly.', cow: 'not_applicable',
     file: { name, mimeType: name.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.presentationml.presentation', base64: bytes.toString('base64') } };
 }
+
+test('default preview starts empty, keeps normal verification tools and resets to empty', async t => {
+  const { preview, origin, post, call, login } = await setup(t);
+  function assertEmpty() {
+    const state = preview.snapshot();
+    assert.equal(state.seedDemo, false);
+    assert.deepEqual(state.identities, {});
+    assert.deepEqual(state.ids, {});
+    for (const key of ['mail', 'files', 'calendar', 'invitations']) assert.deepEqual(state[key], [], key);
+    assert.equal([...preview.state.h.props.keys()].some(key => /^(booking:|tutoring:|feedback:|presentation:|feedback-mail:|dashboard-access:)/.test(key)), false);
+  }
+  assertEmpty();
+  const dashboard = await (await fetch(origin + '/__mock')).text();
+  assert.match(dashboard, /preview starts empty by default/);
+  assert.match(dashboard, /local inbox/);
+  assert.doesNotMatch(dashboard, /Test identities|Seeded scenarios|Mock Presenter|mock-presenter|Jamie|Avery|Four tutors|Today has two presenters|Demo account/);
+  assert.doesNotMatch(dashboard, /booking=undefined/);
+  for (const ext of ['pdf', 'pptx']) assert.equal((await fetch(origin + '/__mock/fixtures/mock-slides.' + ext)).status, 404);
+  await post('/__mock/tick', {});
+  assertEmpty();
+  const owner = await login(IDENTITIES.owner);
+  assert.deepEqual((await call('tutoringDashboard', owner)).records, []);
+  assert.deepEqual((await call('feedbackDashboard', owner)).bookings, []);
+  assert.deepEqual(await call('presentationReviewQueue', owner), []);
+  assert.deepEqual(await call('publishedPresentations'), []);
+  assert.deepEqual(await call('feedbackDeliveryStatus', owner), []);
+  const entry = await call('bookSlot', { token:owner, date:'2026-12-16', name:'Temporary preview entry',
+    topic:'A local test', activity:'Try a short example together.', details:'Created through the normal signup.',
+    agree:true, requestId:crypto.randomUUID() });
+  assert.ok(entry.id);
+  assert.ok(preview.snapshot().mail.length > 0, 'verification remains in the local inbox');
+  assert.equal((await post('/__mock/reset', {})).ok, true);
+  assertEmpty();
+});
 
 test('loopback preview uses actual pages, bridge, isolated config and local external links', async t => {
   const { origin, preview } = await setup(t);
@@ -95,16 +129,25 @@ test('HTTP RPC validates JSON content and rejects oversized bodies before execut
   assert.equal(oversized, 413);
 });
 
-test('seeded sessions, group survey delivery and repeat reminder ticks use actual handlers', async t => {
-  const { preview, post, call, login } = await setup(t);
+test('survey emails require an owner click and reminder ticks never send them', async t => {
+  const { preview, post, call, rpc, login } = await setup(t, { seedDemo:true });
   const start = preview.snapshot();
-  const surveys = start.mail.filter(m => m.subject === 'CS Wednesday: your reflection and slides');
-  assert.equal(surveys.length, 2);
-  assert.deepEqual(surveys.map(m => m.to).sort(), [IDENTITIES.presenter, IDENTITIES.copresenter].sort());
+  const surveys = () => preview.snapshot().mail.filter(m => m.subject === 'CS Wednesday: your reflection and slides');
+  assert.equal(surveys().length, 0);
   assert.equal(start.invitations[0].attendees.length, 2);
   assert.equal((await post('/__mock/tick', {})).ok, true);
-  assert.equal(preview.snapshot().mail.length, start.mail.length, 'sent surveys and reminders must not be duplicated');
+  assert.equal(surveys().length, 0, 'scheduled work cannot send a reflection email');
   const token = await login(IDENTITIES.copresenter);
+  assert.equal((await rpc('sendPresentationFeedback', token, start.ids.completed)).ok, false);
+  const owner = await login(IDENTITIES.owner);
+  assert.equal((await call('feedbackDeliveryStatus', owner)).filter(row => row.bookingId === start.ids.completed && row.status === 'ready').length, 2);
+  assert.equal(surveys().length, 0, 'owner sign-in and reading status cannot send');
+  assert.equal((await call('sendPresentationFeedback', owner, start.ids.completed)).sent, 2);
+  assert.deepEqual(surveys().map(m => m.to).sort(), [IDENTITIES.presenter, IDENTITIES.copresenter].sort());
+  assert.ok(surveys().every(m => m.body.includes('/html/csw-feedback.html?booking=' + start.ids.completed)));
+  assert.equal((await call('sendPresentationFeedback', owner, start.ids.completed)).sent, 0);
+  assert.equal((await post('/__mock/tick', {})).ok, true);
+  assert.equal(surveys().length, 2, 'repeat clicks and scheduled work must not duplicate forms');
   const own = (await call('feedbackDashboard', token)).bookings;
   assert.equal(own.length, 1); assert.equal(own[0].id, start.ids.completed);
   const dates = await call('getAvailability');
@@ -113,7 +156,7 @@ test('seeded sessions, group survey delivery and repeat reminder ticks use actua
 });
 
 test('real reflection upload remains private until only the owner reviews and publishes', async t => {
-  const { preview, origin, call, rpc, login } = await setup(t);
+  const { preview, origin, call, rpc, login } = await setup(t, { seedDemo:true });
   const presenter = await login(IDENTITIES.presenter), copresenter = await login(IDENTITIES.copresenter);
   const outsider = await login(IDENTITIES.outsider), owner = await login(IDENTITIES.owner), manager = await login(IDENTITIES.manager);
   const previousPublished = await call('publishedPresentations');
@@ -153,7 +196,7 @@ test('real reflection upload remains private until only the owner reviews and pu
 });
 
 test('local embedded previews display exact sample PDF and PowerPoint content without faking other uploads', async t => {
-  const { preview, origin, call, login } = await setup(t);
+  const { preview, origin, call, login } = await setup(t, { seedDemo:true });
   const owner = await login(IDENTITIES.owner);
   const entries = await call('presentationReviewQueue', owner);
   for (const [mime, text] of [
@@ -182,7 +225,7 @@ test('local embedded previews display exact sample PDF and PowerPoint content wi
 });
 
 test('generated PowerPoint upload passes real structure validation and altered files fail review', async t => {
-  const { preview, origin, call, rpc, login } = await setup(t);
+  const { preview, origin, call, rpc, login } = await setup(t, { seedDemo:true });
   const owner = await login(IDENTITIES.owner);
   const bytes = Buffer.from(await (await fetch(origin + '/__mock/fixtures/mock-slides.pptx')).arrayBuffer());
   assert.deepEqual(bytes, pptxFixture());
@@ -194,7 +237,7 @@ test('generated PowerPoint upload passes real structure validation and altered f
 });
 
 test('real tutoring permissions, pending match, attendance and partial hours work through HTTP', async t => {
-  const { preview, call, rpc, login } = await setup(t);
+  const { preview, call, rpc, login } = await setup(t, { seedDemo:true });
   const student = await login(IDENTITIES.student), tutor = await login(IDENTITIES.tutor);
   const owner = await login(IDENTITIES.owner), manager = await login(IDENTITIES.manager), viewer = await login(IDENTITIES.viewer);
   const ids = preview.state.ids;
@@ -212,7 +255,7 @@ test('real tutoring permissions, pending match, attendance and partial hours wor
 });
 
 test('clock advance expires actual authentication and reset restores clean mock fixtures', async t => {
-  const { preview, call, rpc, post, login } = await setup(t);
+  const { preview, call, rpc, post, login } = await setup(t, { seedDemo:true });
   const token = await login(IDENTITIES.owner), before = preview.state.ids.completed;
   const seededFiles = preview.snapshot().files.length;
   await call('presentationReviewQueue', token);
@@ -220,12 +263,12 @@ test('clock advance expires actual authentication and reset restores clean mock 
   assert.equal((await rpc('presentationReviewQueue', token)).ok, false);
   assert.equal((await post('/__mock/reset', {})).ok, true);
   assert.equal(preview.snapshot().now, NOW); assert.notEqual(preview.state.ids.completed, before);
-  assert.equal(preview.snapshot().mail.filter(m => m.subject === 'CS Wednesday: your reflection and slides').length, 2);
+  assert.equal(preview.snapshot().mail.filter(m => m.subject === 'CS Wednesday: your reflection and slides').length, 0);
   assert.equal(preview.snapshot().files.length, seededFiles);
 });
 
 test('populated demo offers matchable and unmatched requests, history, and private review examples', async t => {
-  const { preview, call, login } = await setup(t);
+  const { preview, call, login } = await setup(t, { seedDemo:true });
   const owner = await login(IDENTITIES.owner), ids = preview.state.ids;
   const records = (await call('tutoringDashboard', owner)).records;
   const tutors = records.filter(row => row.kind === 'tutor' && row.status === 'active');

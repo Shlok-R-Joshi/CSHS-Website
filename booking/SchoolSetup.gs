@@ -59,7 +59,7 @@ function runEmailReminders() {
   requireSchoolOwner_();
   // One failing service must not stop unrelated reminders in this same trigger.
   var failures = [];
-  [notificationsTick_, runTutoringReminders_, runPresentationFeedback_].forEach(function (worker) {
+  [notificationsTick_, runTutoringReminders_].forEach(function (worker) {
     try { worker(); }
     catch (error) { failures.push(worker.name); console.error('Reminder worker needs review: ' + worker.name); }
   });

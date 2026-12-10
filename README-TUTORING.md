@@ -38,7 +38,7 @@ Serve the repository on port 8767 and open:
 
 CS Wednesday signup opens the school-owned app directly in the same tab; tutoring opens it in a new tab. School sign-in can still expire, but it can complete normally there instead of failing inside a website iframe. The calendar stays embedded, with a separate-tab fallback if it does not respond within ten seconds. A late successful response restores the calendar.
 
-For a local-only demonstration, open `http://127.0.0.1:8767/booking/TutoringPage.html?demo=1`. It is explicitly labelled, uses invented people, makes no backend calls, and resets on refresh. It is not a substitute for server validation.
+For a local-only demonstration, open `http://127.0.0.1:8767/booking/TutoringPage.html?demo=1`. It starts empty, makes no backend calls, and resets on refresh. It is not a substitute for server validation.
 
 ## Deployment reference (backend steps already completed)
 

@@ -29,7 +29,7 @@ function feedbackKey_(bookingId, email) {
 }
 function feedbackOwner_(token) {
   if (identity_(token) !== organizerEmail_())
-    throw new Error('Only Shlok, the owner, can review or publish presentations.');
+    throw new Error('Only Shlok, the owner, can manage presenter emails and presentations.');
 }
 function feedbackBooking_(id, email, ownerUpload) {
   var r = bookingById_(id), c = config_();
@@ -319,20 +319,20 @@ function presenterFeedbackForOwner(token, bookingId) {
 }
 function feedbackDeliveryStatus(token) {
   feedbackOwner_(token);
-  var rows = feedbackRecords_('feedback-mail:'), today = dateKey_(new Date());
-  var start = feedbackProperties_().getProperty('FEEDBACK_START_DATE'), c = config_();
-  if (start) dates_().map(record_).filter(function (r) {
-    return r && r.status === 'booked' && r.date >= start && r.date <= today && !closure_(r.date, c) &&
-      Date.now() >= at_(r.date, '13:00').getTime() && Date.parse(r.approvedAt || r.createdAt) <= at_(r.date, c.start).getTime();
+  var rows = [], c = config_();
+  dates_().map(record_).filter(function (r) {
+    return r && r.status === 'booked' && at_(r.date, c.end).getTime() <= Date.now() && !closure_(r.date, c) &&
+      !events_(r.date, c, calendar_(c)).some(function (event) { return !owned_(event, r.date); });
   }).forEach(function (r) {
     presenters_(r).forEach(function (presenter) {
-      if (rows.some(function (row) { return row.bookingId === r.id && row.email === presenter.email; }) ||
-          feedbackRead_(feedbackKey_(r.id, presenter.email))) return;
-      rows.push({ bookingId: r.id, email: presenter.email, at: at_(r.date, '13:00').toISOString(),
-        status: r.date < today ? 'missed' : 'pending', topic: r.topic, date: r.date });
+      var mail = feedbackRead_('feedback-mail:' + digest_(r.id + ':' + presenter.email));
+      rows.push({ bookingId: r.id, email: presenter.email, name: presenter.name, topic: r.topic, date: r.date,
+        at: mail ? mail.at : at_(r.date, c.end).toISOString(),
+        status: feedbackRead_(feedbackKey_(r.id, presenter.email)) ? 'submitted' :
+          mail ? (['sent', 'sending', 'unknown'].indexOf(mail.status) >= 0 ? mail.status : 'unknown') : 'ready' });
     });
   });
-  return rows.sort(function (a, b) { return b.at.localeCompare(a.at); });
+  return rows.sort(function (a, b) { return b.date.localeCompare(a.date) || a.email.localeCompare(b.email); });
 }
 function ownerPresentationBookings(token) {
   feedbackOwner_(token);
@@ -439,8 +439,9 @@ function setupPresentationFeedback() {
       props.setProperty('PRESENTATION_FOLDER_ID', folder.getId());
     }
     feedbackFolder_();
-    return 'Private slide storage is configured. Presenter feedback email automation is ' +
-      (props.getProperty('FEEDBACK_ENABLED') === 'true' ? 'still enabled.' : 'not enabled.');
+    return 'Private slide storage is configured. Manual presenter emails are ' +
+      (props.getProperty('FEEDBACK_ENABLED') === 'true' ? 'enabled.' : 'not enabled.') +
+      ' Forms are sent only when the owner clicks Send post-Wednesday form on the website.';
   });
 }
 function enablePresentationFeedback() {
@@ -451,40 +452,53 @@ function enablePresentationFeedback() {
     // Re-running deployment setup must not erase older delivery-status history.
     if (!/^\d{4}-\d{2}-\d{2}$/.test(start || '') || start > today) start = today;
     props.setProperties({ FEEDBACK_ENABLED: 'true', FEEDBACK_START_DATE: start });
-    return 'Presenter feedback emails enabled from ' + start + ', after 1 PM Eastern on each approved presentation date.';
+    return 'Manual presenter emails are enabled. Choose a completed session on the website and click Send post-Wednesday form.';
   });
 }
-function runPresentationFeedback_() {
-  var props = feedbackProperties_();
-  if (props.getProperty('FEEDBACK_ENABLED') !== 'true') return;
-  locked_(function () {
-    var c = config_(), today = dateKey_(new Date()), startDate = props.getProperty('FEEDBACK_START_DATE');
-    if (!startDate || today < startDate || Date.now() < at_(today, '13:00').getTime()) return;
-    var r = record_(today);
-    if (!r || r.status !== 'booked' || closure_(today, c) || Date.now() < at_(today, c.end).getTime() ||
-      Date.parse(r.approvedAt || r.createdAt) > at_(today, c.start).getTime()) return;
-    if (events_(today, c, calendar_(c)).some(function (event) { return !owned_(event, today); })) return;
+function sendPresentationFeedback(token, bookingId) {
+  return locked_(function () {
+    feedbackOwner_(token);
+    var props = feedbackProperties_(), c = config_();
+    if (props.getProperty('FEEDBACK_ENABLED') !== 'true')
+      throw new Error('Presenter emails are not enabled yet. Finish the website setup first.');
+    var r = feedbackBooking_(bookingId, organizerEmail_(), true);
+    if (events_(r.date, c, calendar_(c)).some(function (event) { return !owned_(event, r.date); }))
+      throw new Error('This session conflicts with another calendar event. Check the schedule before sending.');
+    var result = { sent: 0, alreadySent: 0, submitted: 0, uncertain: 0, pending: 0 };
+    var quota = MailApp.getRemainingDailyQuota();
     presenters_(r).forEach(function (presenter) {
-      if (feedbackRead_(feedbackKey_(r.id, presenter.email))) return;
+      if (feedbackRead_(feedbackKey_(r.id, presenter.email))) { result.submitted++; return; }
       var key = 'feedback-mail:' + digest_(r.id + ':' + presenter.email);
-      if (props.getProperty(key) || MailApp.getRemainingDailyQuota() < 1) return;
+      var prior = feedbackRead_(key);
+      if (prior) { result[prior.status === 'sent' ? 'alreadySent' : 'uncertain']++; return; }
+      if (quota < 1) { result.pending++; return; }
       var at = new Date().toISOString();
       feedbackStore_(key, { status: 'sending', at: at, bookingId: r.id, email: presenter.email });
+      quota--;
       try {
         MailApp.sendEmail({
           to: presenter.email, replyTo: organizerEmail_(), name: 'CS Wednesdays',
           subject: 'CS Wednesday: your reflection and slides',
-          body: 'Hi ' + presenter.name + ',\n\nThank you for presenting "' + r.topic + '" at CS Wednesday today! ' +
+          body: 'Hi ' + presenter.name + ',\n\nThank you for presenting "' + r.topic + '" at CS Wednesday on ' + r.date + '! ' +
             'Please fill out the short reflection and upload your PDF or PowerPoint slides.\n\n' +
             c.siteUrl.replace(/\/html\/[^/]*$/, '/html/csw-feedback.html') + '?booking=' + encodeURIComponent(r.id) +
             '\n\nUse your school email to open your presentation. If someone in your group has already uploaded the slides, ' +
             'you only need to complete your own reflection.\n\nThank you,\nShlok Joshi'
         });
         feedbackStore_(key, { status: 'sent', at: at, bookingId: r.id, email: presenter.email });
+        result.sent++;
       } catch (e) {
-        feedbackStore_(key, { status: 'unknown', at: at, bookingId: r.id, email: presenter.email });
+        // Keep the original sending marker if recording the outcome also fails; never resend an uncertain delivery.
+        try { feedbackStore_(key, { status: 'unknown', at: at, bookingId: r.id, email: presenter.email }); }
+        catch (_) {}
+        result.uncertain++;
         console.error('Feedback email needs review for booking ' + r.id);
       }
     });
+    return result;
   });
+}
+function runPresentationFeedback_() {
+  // Retained for older installed triggers. Only the verified owner's website action may send these emails.
+  return 'Presenter emails require the owner to click Send post-Wednesday form on the website.';
 }

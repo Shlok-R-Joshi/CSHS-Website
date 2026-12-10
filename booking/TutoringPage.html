@@ -228,7 +228,7 @@
   <body>
     <main>
       <p id="demo" hidden>
-        <strong>Demo only.</strong> Sample people and sessions. Nothing is saved
+        <strong>Demo only.</strong> Starts empty. Nothing is saved
         or emailed; refreshing resets the demo.
       </p>
       <h1>CS Tutoring</h1>
@@ -503,39 +503,7 @@
             $("my-list").replaceChildren(); $("admin-list").replaceChildren();
             if (clearDrafts) { resetDrafts(); $("email").value = ""; show("help"); }
           }
-          const sampleDate = new Date();
-          sampleDate.setDate(sampleDate.getDate() + 7);
-          while ([0, 6].includes(sampleDate.getDay()))
-            sampleDate.setDate(sampleDate.getDate() + 1);
-          const date = sampleDate.toISOString().slice(0, 10);
-          const sampleTimes = days.flatMap((_, i) =>
-            periods.map((_, j) => `${i + 1}:${j}`),
-          );
-          let demoRecords = [
-            {
-              id: "demo-tutor",
-              kind: "tutor",
-              name: "Alex Chen",
-              email: "demo-tutor@henricostudents.org",
-              courses: [courses[1]],
-              availability: sampleTimes,
-              status: "active",
-              mail: [],
-            },
-            {
-              id: "demo-request",
-              kind: "request",
-              name: "Jordan Lee",
-              email: "demo-student@henricostudents.org",
-              course: courses[1],
-              details:
-                "I need help tracing nested if statements.\nCan we work through a few examples?",
-              requestedDate: date,
-              availability: sampleTimes,
-              status: "pending",
-              mail: [],
-            },
-          ];
+          let demoRecords = [];
           function element(tag, text, className) {
             const e = document.createElement(tag);
             if (text !== undefined) e.textContent = text;

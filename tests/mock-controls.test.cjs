@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { createMockServer, NOW, IDENTITIES } = require('../scripts/mock-server.cjs');
+const { createMockServer, NOW } = require('../scripts/mock-server.cjs');
 const bridge = fs.readFileSync(path.join(__dirname, '../scripts/mock-browser-bridge.js'), 'utf8');
 
 function browser(origin, options = {}) {
@@ -30,52 +30,60 @@ function browser(origin, options = {}) {
     fetch: (url, init) => { requests.push({ url, init }); return fetch(origin + url, init); },
   };
   vm.runInNewContext(bridge, context);
-  return { callbacks, saved, elements, location, requests, get reloads() { return reloads; },
+  return { callbacks, saved, elements, location, requests, window, get reloads() { return reloads; },
     find: id => elements.find(item => item.id === id),
   };
 }
 
-test('local role controls verify a real mock OTP and preserve normal backend permissions', async t => {
+test('local tools retain navigation and verification guidance without fake accounts or automatic mail', async t => {
   const preview = createMockServer(), origin = await preview.listen(0);
   t.after(() => preview.close());
   const page = browser(origin);
   await page.callbacks.DOMContentLoaded();
-  const picker = page.find('cshs-demo-account'), submit = page.find('cshs-demo-signin');
-  assert.ok(page.find('cshs-demo-controls'));
-  assert.ok(picker.children.some(option => option.value === IDENTITIES.owner));
-  assert.equal(submit.disabled, false);
-  picker.value = IDENTITIES.student;
-  await submit.onclick();
-  assert.equal(page.reloads, 1);
-  const session = JSON.parse(page.saved.get('csw:verified-session:v1'));
-  assert.equal(session.email, IDENTITIES.student);
-  assert.equal(session.expiresAt, Date.parse(NOW) + 1800000);
-  assert.equal(preview.state.h.c.identity_(session.token), IDENTITIES.student);
-  assert.equal(preview.state.h.c.tutoringDashboard(session.token).role, '');
-  assert.ok(preview.snapshot().mail.some(item => item.to === IDENTITIES.student && /Your code is \d{6}/.test(item.body)));
-  assert.deepEqual(page.requests.filter(item => item.url === '/__mock/rpc').map(item => JSON.parse(item.init.body).method), ['requestCode', 'verifyCode']);
-  // Visiting the same-tab forms retains this tab's ordinary verified identity.
+  assert.ok(page.find('cshs-preview-tools'));
+  assert.equal(page.find('cshs-demo-account'), undefined);
+  assert.equal(page.find('cshs-demo-signin'), undefined);
+  assert.equal(page.elements.some(element => element.tag === 'select' || element.tag === 'option'), false);
+  assert.ok(page.elements.some(element => /normal sign-in form/.test(element.textContent)));
+  assert.equal(page.reloads, 0);
+  assert.equal(page.saved.size, 0);
+  assert.equal(page.requests.length, 0);
+  assert.deepEqual(preview.snapshot().mail, []);
   const tutoring = page.elements.find(item => item.tag === 'a' && item.href === '/mock-app?view=tutoring');
   assert.equal(tutoring.target, undefined);
+  const inbox = page.elements.find(item => item.tag === 'a' && item.href === '/__mock/inbox');
+  assert.equal(inbox.target, '_blank');
+  // The normal forms still use the real mock OTP handlers; tools do not bypass them.
+  const call = (method, ...args) => new Promise((resolve, reject) => page.window.google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[method](...args));
+  const email = 'student@henricostudents.org';
+  await call('requestCode', email);
+  const message = preview.snapshot().mail.find(item => item.to === email && /Your code is \d{6}/.test(item.body));
+  const session = await call('verifyCode', email, message.body.match(/Your code is (\d{6})/)[1]);
+  assert.equal(preview.state.h.c.identity_(session.token), email);
+  assert.equal(session.expiresAt, Date.parse(NOW) + 1800000);
+  assert.equal(page.saved.size, 0, 'tools never write a session automatically');
+  page.saved.set('csw:verified-session:v1', JSON.stringify(session));
+  page.find('cshs-preview-tools').listeners.toggle();
+  assert.equal(page.find('cshs-preview-status').textContent, 'This tab: ' + email);
   page.saved.delete('csw:verified-session:v1');
-  page.find('cshs-demo-controls').listeners.toggle();
-  assert.equal(page.find('cshs-demo-status').textContent, 'This tab is signed out.');
+  page.find('cshs-preview-tools').listeners.toggle();
+  assert.equal(page.find('cshs-preview-status').textContent, 'This tab is signed out.');
   assert.equal(page.saved.has('csw:verified-session:v1'), false);
 });
 
-test('local controls do not duplicate in iframes and failed verification does not replace identity', async t => {
+test('local tools do not duplicate in iframes or replace a stored identity', async t => {
   const preview = createMockServer(), origin = await preview.listen(0);
   t.after(() => preview.close());
   const frame = browser(origin, { iframe: true });
   await frame.callbacks.DOMContentLoaded();
-  assert.equal(frame.find('cshs-demo-controls'), undefined);
+  assert.equal(frame.find('cshs-preview-tools'), undefined);
   assert.equal(frame.requests.length, 0);
   const page = browser(origin);
+  const session = { email:'student@henricostudents.org', token:'existing-token', expiresAt:Date.parse(NOW) + 1800000 };
+  page.saved.set('csw:verified-session:v1', JSON.stringify(session));
   await page.callbacks.DOMContentLoaded();
-  page.find('cshs-demo-account').value = 'not-a-school-email';
-  await page.find('cshs-demo-signin').onclick();
   assert.equal(page.reloads, 0);
-  assert.equal(page.saved.size, 0);
-  assert.equal(page.find('cshs-demo-signin').disabled, false);
-  assert.match(page.find('cshs-demo-status').textContent, /school email/);
+  assert.equal(page.requests.length, 0);
+  assert.deepEqual(JSON.parse(page.saved.get('csw:verified-session:v1')), session);
+  assert.equal(page.find('cshs-preview-status').textContent, 'This tab: ' + session.email);
 });

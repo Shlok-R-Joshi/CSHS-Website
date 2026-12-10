@@ -73,6 +73,118 @@ function publishedRow(overrides = {}) {
     downloadUrl: 'https://drive.google.com/uc?export=download&id=mock-file_1', ...overrides };
 }
 
+function completedSession(h) {
+  const booking = { id:'completed-mock-session', date:'2026-09-23', status:'booked', topic:'Mock computing topic',
+    name:'Mock Presenter A, Mock Presenter B', email:'presenter-a@henricostudents.org',
+    presenters:[{ name:'Mock Presenter A', email:'presenter-a@henricostudents.org' }, { name:'Mock Presenter B', email:'presenter-b@henricostudents.org' }],
+    createdAt:'2026-09-20T16:00:00Z', approvedAt:'2026-09-21T16:00:00Z' };
+  h.c.save_(booking);
+  h.props.set('FEEDBACK_ENABLED','true');
+  return booking;
+}
+function sendButtons(p) {
+  return descendants(p.$('delivery')).filter(element => element.tag === 'button' && element.textContent === 'Send post-Wednesday form');
+}
+
+test('owner signs in and explicitly sends the form once to both presenters, never on load or refresh', async () => {
+  const h = backend(), booking = completedSession(h), store = storage(), p = page(h, store); await pause();
+  assert.equal(sendButtons(p).length, 0);
+  p.$('email').value = 'hcps-joshisr1@henricostudents.org';
+  await p.submit('send-code');
+  p.$('code').value = h.mail.at(-1)[2].match(/code is (\d{6})/)[1];
+  await p.submit('verify-code');
+  assert.equal(p.$('moderation').hidden, false);
+  assert.equal(sendButtons(p).length, 1);
+  for (const presenter of booking.presenters) {
+    assert.ok(descendants(p.$('delivery')).some(element => element.textContent.includes(presenter.name) && element.textContent.includes(presenter.email)));
+  }
+  await p.click('refresh-queue');
+  assert.equal(p.calls.some(call => call.method === 'sendPresentationFeedback'), false);
+  h.mail.length = 0;
+  const button = sendButtons(p)[0]; button.onclick(); button.onclick(); await pause();
+  assert.equal(p.calls.filter(call => call.method === 'sendPresentationFeedback').length, 1, 'double click has one send request');
+  assert.deepEqual(h.mail.map(args => args[0].to), booking.presenters.map(presenter => presenter.email));
+  assert.equal(sendButtons(p).length, 0);
+  assert.match(p.$('message').textContent, /Sent 2 form emails/);
+  await p.click('refresh-queue');
+  const reloaded = page(h, store); await pause();
+  assert.equal(sendButtons(reloaded).length, 0);
+  assert.equal(reloaded.calls.some(call => call.method === 'sendPresentationFeedback'), false);
+  assert.equal(h.mail.length, 2);
+});
+
+test('owner sees setup status and no send control until form emailing is enabled', async () => {
+  const h = backend(); completedSession(h); h.props.set('FEEDBACK_ENABLED','false');
+  const p = page(h, storage(saved(h))); await pause();
+  assert.equal(sendButtons(p).length, 0);
+  assert.ok(descendants(p.$('delivery')).some(element => /not enabled yet/.test(element.textContent)));
+  assert.equal(p.calls.some(call => call.method === 'sendPresentationFeedback'), false);
+});
+
+test('submitted and uncertain recipients are explained and skipped by the owner send button', async () => {
+  const h = backend(), booking = completedSession(h);
+  h.props.set(h.c.feedbackKey_(booking.id, booking.presenters[0].email), JSON.stringify({ rating:4 }));
+  h.props.set('feedback-mail:' + h.c.digest_(booking.id + ':' + booking.presenters[1].email), JSON.stringify({ bookingId:booking.id, email:booking.presenters[1].email, status:'unknown', at:'2026-09-24T16:00:00Z' }));
+  const p = page(h, storage(saved(h))); await pause();
+  assert.equal(sendButtons(p).length, 0);
+  const text = descendants(p.$('delivery')).map(element => element.textContent).join(' ');
+  assert.match(text, /Reflection submitted/);
+  assert.match(text, /Delivery uncertain/);
+  assert.match(text, /Check the sent inbox/);
+  assert.equal(p.calls.some(call => call.method === 'sendPresentationFeedback'), false);
+});
+
+test('quota-limited sends explain pending recipients and allow only the unsent recipient on retry', async () => {
+  const h = backend(), booking = completedSession(h), p = page(h, storage(saved(h))); await pause();
+  h.mail.length = 0;
+  h.c.MailApp.getRemainingDailyQuota = () => h.mail.length ? 0 : 1;
+  sendButtons(p)[0].onclick(); await pause();
+  assert.equal(h.mail.length, 1);
+  assert.match(p.$('message').textContent, /Sent 1 form email/);
+  assert.match(p.$('message').textContent, /1 not sent because the email quota was reached/);
+  assert.equal(sendButtons(p).length, 1);
+  h.c.MailApp.getRemainingDailyQuota = () => 10;
+  sendButtons(p)[0].onclick(); await pause();
+  assert.deepEqual(h.mail.map(args => args[0].to), booking.presenters.map(presenter => presenter.email));
+  assert.equal(sendButtons(p).length, 0);
+});
+
+test('an uncertain delivery refreshes status without offering a duplicate send', async () => {
+  const h = backend(); completedSession(h);
+  const p = page(h, storage(saved(h))); await pause();
+  h.c.MailApp.sendEmail = () => { throw Error('Mail service response lost'); };
+  sendButtons(p)[0].onclick(); await pause();
+  assert.equal(sendButtons(p).length, 0);
+  assert.match(p.$('message').textContent, /2 uncertain deliveries/);
+  assert.equal(p.calls.filter(call => call.method === 'sendPresentationFeedback').length, 1);
+});
+
+test('a failed send refreshes delivery status and never automatically retries', async () => {
+  const h = backend(); completedSession(h);
+  const p = page(h, storage(saved(h)), { sendPresentationFeedback: () => { throw Error('Connection lost before sending'); } }); await pause();
+  const before = p.calls.filter(call => call.method === 'feedbackDeliveryStatus').length;
+  sendButtons(p)[0].onclick(); await pause();
+  assert.equal(p.calls.filter(call => call.method === 'sendPresentationFeedback').length, 1);
+  assert.equal(p.calls.filter(call => call.method === 'feedbackDeliveryStatus').length, before + 1);
+  assert.match(p.$('message').textContent, /Connection lost before sending/);
+  assert.equal(sendButtons(p).length, 1, 'the owner can explicitly retry a verified unsent recipient');
+});
+
+test('late send results cannot restore owner email information after signout', async () => {
+  const h = backend(); completedSession(h); let finish;
+  const store = storage(saved(h)), p = page(h, store, { sendPresentationFeedback: () => new Promise(resolve => { finish = resolve; }) }); await pause();
+  sendButtons(p)[0].onclick(); await pause();
+  const before = p.calls.filter(call => call.method === 'feedbackDeliveryStatus').length;
+  const replacement = saved(h, 'student@henricostudents.org'); store.setItem(key, JSON.stringify(replacement));
+  p.events.storage({ key, newValue: JSON.stringify(replacement) });
+  finish({ sent:2, alreadySent:0, submitted:0, uncertain:0, pending:0 }); await pause();
+  assert.equal(p.$('moderation').hidden, true);
+  assert.equal(p.$('delivery').children.length, 0);
+  assert.equal(p.calls.filter(call => call.method === 'feedbackDeliveryStatus').length, before);
+  assert.equal(store.getItem(key), JSON.stringify(replacement));
+  assert.doesNotMatch(p.$('message').textContent, /Sent 2/);
+});
+
 test('published PDF and PowerPoint presentations render inline accessible viewers without public file buttons', async () => {
   const rows = [publishedRow(), publishedRow({ topic: 'PowerPoint slides',
     mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
@@ -135,11 +247,14 @@ test('archive restores owner verification through the real protected APIs withou
 });
 
 test('a student session cannot restore owner moderation even with a forged stored role', async () => {
-  const h = backend(), auth = { ...saved(h, 'student@henricostudents.org'), role: 'owner' };
+  const h = backend(); completedSession(h);
+  const auth = { ...saved(h, 'student@henricostudents.org'), role: 'owner' };
   const store = storage(auth), p = page(h, store); await pause();
   assert.equal(p.$('moderation').hidden, true);
   assert.equal(p.$('verification').hidden, false);
   assert.equal(p.$('queue').children.length, 0);
+  assert.equal(p.$('delivery').children.length, 0);
+  assert.equal(sendButtons(p).length, 0);
   assert.match(p.$('message').textContent, /Only.*owner|Only Shlok/);
   assert.notEqual(store.getItem(key), null, 'permission denial must not erase a valid student session');
 });

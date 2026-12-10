@@ -32,8 +32,8 @@
   <div id="published" class="cards" aria-label="Published presentations"></div>
   <button id="refresh" class="secondary">Refresh presentations</button>
   <details id="owner-tools">
-    <summary>Review and publish presentations</summary>
-    <p>Only Shlok can review or publish submitted slides. Uploading a file does not publish it.</p>
+    <summary>Send forms and manage presentations</summary>
+    <p>Only Shlok can send presenter forms, review slides and publish presentations. Uploading a file does not publish it.</p>
     <section id="verification" class="panel">
       <h2>Owner sign-in</h2>
       <form id="send-code">
@@ -48,7 +48,12 @@
       </form>
     </section>
     <section id="moderation" hidden>
-      <div class="actions"><button id="refresh-queue" class="secondary">Refresh submissions</button><button id="sign-out" class="secondary">Sign out</button></div>
+      <div class="actions"><button id="refresh-queue" class="secondary">Refresh owner tools</button><button id="sign-out" class="secondary">Sign out</button></div>
+      <section class="panel" aria-labelledby="send-forms-heading">
+        <h2 id="send-forms-heading">Send post-Wednesday forms</h2>
+        <p>After a session ends, click its button to email each presenter their reflection and slide-upload link. Emails are sent only when you click. You can also send forms for older sessions.</p>
+        <div id="delivery"></div>
+      </section>
       <form id="owner-upload" class="panel">
         <h2>Upload slides for a completed session</h2>
         <label for="booking">Presentation</label><select id="booking" required></select>
@@ -57,7 +62,6 @@
         <div class="actions"><button>Upload for review</button></div>
       </form>
       <div id="queue" aria-label="Submitted presentations"></div>
-      <details><summary>Presenter email delivery</summary><div id="delivery"></div></details>
     </section>
   </details>
 </main>
@@ -90,7 +94,7 @@
   function call(method, ...args) {
     if (!live) return Promise.reject(new Error('Open this page through the CSHS website, or use the local mock preview.'));
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('The server took too long. Refresh submissions before trying again.')), 45000);
+      const timer = setTimeout(() => reject(new Error('The server took too long. Refresh owner tools before trying again.')), 45000);
       google.script.run.withSuccessHandler(value => { clearTimeout(timer); resolve(value); }).withFailureHandler(error => { clearTimeout(timer); reject(error); })[method](...args);
     });
   }
@@ -132,6 +136,43 @@
     }); resize();
   }
   function control(parent, text, handler, secondary) { const button = node('button',text,secondary ? 'secondary' : ''); button.type = 'button'; button.onclick = () => action(handler); parent.append(button); return button; }
+  function deliveryPanel(dashboard, delivery) {
+    $('delivery').replaceChildren();
+    if (!dashboard.feedbackEnabled) $('delivery').append(node('p','Form emailing is not enabled yet. Complete the owner setup before sending.','notice'));
+    if (!dashboard.bookings.length) $('delivery').append(node('p','No completed presentations are available yet.'));
+    dashboard.bookings.forEach(booking => {
+      const card = node('article');
+      card.append(node('h3',dateLabel(booking.date) + ' — ' + booking.topic));
+      const recipients = delivery.filter(job => job.bookingId === booking.id);
+      const labels = { ready:'Not sent', submitted:'Reflection submitted', sent:'Email sent', sending:'Delivery uncertain', unknown:'Delivery uncertain' };
+      recipients.forEach(job => card.append(node('p',(job.name ? job.name + ' · ' : '') + job.email + ': ' + (labels[job.status] || job.status))));
+      if (recipients.some(job => job.status === 'sending' || job.status === 'unknown'))
+        card.append(node('p','Check the sent inbox for uncertain deliveries. Those recipients will not be emailed again from this button.','notice'));
+      if (!recipients.length) card.append(node('p','Sending is unavailable for this session. Refresh owner tools to check its current status.','muted'));
+      if (dashboard.feedbackEnabled && recipients.some(job => job.status === 'ready')) {
+        control(card,'Send post-Wednesday form',async () => {
+          const activeToken = token;
+          let result;
+          try { result = await call('sendPresentationFeedback',activeToken,booking.id); }
+          catch (error) {
+            if (token !== activeToken) return;
+            try { await queue(); } catch (_) {}
+            throw error;
+          }
+          if (token !== activeToken) return;
+          await queue();
+          if (token !== activeToken) return;
+          const parts = ['Sent ' + result.sent + ' form email' + (result.sent === 1 ? '.' : 's.')];
+          if (result.alreadySent) parts.push(result.alreadySent + ' already sent.');
+          if (result.submitted) parts.push(result.submitted + ' already submitted.');
+          if (result.uncertain) parts.push(result.uncertain + ' uncertain deliveries: check the sent inbox before taking further action.');
+          if (result.pending) parts.push(result.pending + ' not sent because the email quota was reached. Try again later for those presenters.');
+          message(parts.join(' '));
+        });
+      }
+      $('delivery').append(card);
+    });
+  }
   async function queue() {
     const activeToken = token;
     let results;
@@ -145,9 +186,7 @@
     dashboard.bookings.forEach(b => { const o = node('option',dateLabel(b.date) + ' — ' + b.topic); o.value = b.id; $('booking').append(o); });
     if(dashboard.bookings.some(b=>b.id===selectedBooking))$('booking').value=selectedBooking;
     if (!rows.length) $('queue').append(node('p','No slide submissions are waiting for review.','notice'));
-    $('delivery').replaceChildren();
-    if (!delivery.length) $('delivery').append(node('p','No presenter feedback emails have been attempted yet.'));
-    delivery.forEach(job => $('delivery').append(node('p',job.email + ': ' + job.status + (job.status === 'unknown' || job.status === 'sending' ? ' — check the sent inbox before retrying; delivery is uncertain.' : ''))));
+    deliveryPanel(dashboard,delivery);
     rows.forEach(r => {
       const card = node('article');
       card.append(node('h2',r.topic), node('p',dateLabel(r.date) + ' · ' + (r.presenters || []).join(', '),'muted'), node('p',r.fileName + ' · ' + Math.ceil(r.size / 1024) + ' KB'),node('p',r.status.replace(/_/g,' '),'status'));

@@ -19,7 +19,7 @@ const PUBLIC_METHODS = new Set([
   'organizerCancelBooking', 'organizerBookings', 'tutoringSubmit', 'tutoringDashboard',
   'tutoringApprove', 'tutoringClose', 'feedbackDashboard', 'submitPresentationFeedback',
   'submitPresenterSlides', 'ownerUploadPresentation', 'presentationReviewQueue',
-  'presenterFeedbackForOwner', 'feedbackDeliveryStatus', 'ownerPresentationBookings',
+  'presenterFeedbackForOwner', 'feedbackDeliveryStatus', 'sendPresentationFeedback', 'ownerPresentationBookings',
   'reviewPresentation', 'publishPresentation', 'unpublishPresentation', 'publishedPresentations',
   'getSchoologyReminder',
 ]);
@@ -30,7 +30,7 @@ const IDENTITIES = {
   viewer: 'mock-viewer@henricostudents.org', outsider: 'mock-new-student@henricostudents.org',
   ...EXTRA_IDENTITIES,
 };
-function seedState(origin) {
+function seedState(origin, seedDemo) {
   const h = harness(), services = installMockServices(h, { origin: origin + '/mock-app' });
   for (const name of ['Tutoring.gs', 'SchoolSetup.gs', 'Feedback.gs', 'Schoology.gs']) {
     const filename = path.join(ROOT, 'booking', name);
@@ -38,7 +38,10 @@ function seedState(origin) {
   }
   h.props.set('SITE_URL', 'https://mock.cshs.local/html/CSW.html');
   h.props.set('CONTACT_EMAIL', IDENTITIES.owner);
-  h.props.set('LUNCH_START', '11:55'); h.props.set('LUNCH_END', '12:25'); h.props.set('ROOM', 'MOCK SC2');
+  h.props.set('LUNCH_START', '11:55'); h.props.set('LUNCH_END', '12:25'); h.props.set('ROOM', 'SC2');
+  h.setTime(NOW);
+  h.c.setupPresentationFeedback(); h.c.enablePresentationFeedback();
+  if (!seedDemo) return { h, services, ids: {} };
   h.props.set('dashboard-access:' + IDENTITIES.manager, JSON.stringify({ role: 'manager' }));
   h.props.set('dashboard-access:' + IDENTITIES.viewer, JSON.stringify({ role: 'viewer' }));
   h.setTime('2026-12-01T15:00:00Z');
@@ -62,7 +65,6 @@ function seedState(origin) {
   h.c.tutoringApprove({ token: h.owner(), id: attendance.id, tutorId: tutor.id, date: '2026-12-08',
     period: '0', start: '11:55', end: '12:25', schoolDayConfirmed: true });
   const pending = request('2026-12-10', 'MOCK: Practice recursive methods.\nBring a short example.');
-  h.c.setupPresentationFeedback(); h.c.enablePresentationFeedback();
   const examples = populateDemo(h, IDENTITIES, NOW);
   // Keep a useful starter inbox instead of every historical fixture-creation notice.
   const upcomingRecipients = [IDENTITIES.principlesStudent, IDENTITIES.principlesTutor, IDENTITIES.appStudent, IDENTITIES.appTutor];
@@ -93,7 +95,8 @@ function rewriteHTML(html, now) {
   return html.replace(/<head([^>]*)>/i, `<head$1>${injection}`);
 }
 function createMockServer(options = {}) {
-  let origin = options.origin || 'http://127.0.0.1:8769', state = seedState(origin);
+  const seedDemo = options.seedDemo === true;
+  let origin = options.origin || 'http://127.0.0.1:8769', state = seedState(origin, seedDemo);
   const headers = {
     'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
     'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
@@ -112,7 +115,7 @@ function createMockServer(options = {}) {
     send(response, code, output, 'application/json; charset=utf-8');
   }
   function snapshot() {
-    return { now: new state.h.c.Date().toISOString(), identities: IDENTITIES, ids: state.ids,
+    return { now: new state.h.c.Date().toISOString(), seedDemo, identities: seedDemo ? IDENTITIES : {}, ids: state.ids,
       mail: mailSnapshot(state.h.mail, origin),
       files: [...state.services.files.values()].map(f => ({ id: f.id, name: f.name, bytes: f.bytes.length, access: f.access, url: f.getUrl() })),
       calendar: state.h.events.map(e => ({ title: e.title, start: e.start, end: e.end, location: e.location, description: e.description })),
@@ -144,7 +147,7 @@ function createMockServer(options = {}) {
           finally { delete state.h.c.__mockArgs; }
           return json(response, 200, { ok: true, value: value === undefined ? null : value, now: new state.h.c.Date().toISOString() });
         }
-        if (route === '/__mock/reset') { state = seedState(origin); return json(response, 200, { ok: true }); }
+        if (route === '/__mock/reset') { state = seedState(origin, seedDemo); return json(response, 200, { ok: true }); }
         if (route === '/__mock/tick') { state.h.c.runEmailReminders(); return json(response, 200, { ok: true, mailCount: state.h.mail.length }); }
         if (route === '/__mock/advance') {
           const minutes = Number(data.minutes);
@@ -160,13 +163,14 @@ function createMockServer(options = {}) {
       if (route === '/js/csw-booking-config.js') return send(response, 200,
         "window.CSW_BOOKING={mockMode:true,webAppUrl:location.origin+'/mock-app',feedbackEnabled:true,archiveEnabled:true,tutoringEnabled:true,calendarId:''};", 'text/javascript; charset=utf-8');
       if (route === '/__mock' || route === '/__mock/') {
-        return send(response, 200, page('CSHS first iteration preview', `<p>Frozen clock: <strong>${escape(snapshot().now)}</strong> (Wednesday, Dec 9, 1:05 PM Eastern).</p><nav><a href="/">Full CSHS website</a><a href="/html/CSW.html">Website signup</a><a href="/mock-app">Signup app</a><a href="/html/csw-feedback.html?booking=${state.ids.completed}">Presenter reflection</a><a href="/html/CSW.html#cs-wednesday">Presentations archive</a><a href="/html/tutoring.html">Tutoring</a><a href="/mock-app?view=calendar">CS Wednesday calendar</a><a href="/mock-app?view=reminder">Schoology draft</a></nav><section><h2>Test identities</h2><p>Use one of these emails in the real form, then read its verification code in the <a href="/__mock/inbox" target="_blank">mock inbox</a>. Each identity has real backend permissions; the owner alone approves bookings and publishes slides.</p><table><tr><th>Role</th><th>Email</th></tr>${Object.entries(IDENTITIES).map(([role, email]) => `<tr><td>${role}</td><td><code>${email}</code></td></tr>`).join('')}</table></section><section><h2>Seeded scenarios</h2><p><strong>Tutoring:</strong> Four tutors cover all four courses. Eleven requests include five needing a match (one without shared availability), two upcoming sessions, one needing attendance, and completed, missed, and cancelled examples. Avery lists two preferred dates and Riley lists three, so you can try choosing an alternative date when matching.</p><p><strong>CS Wednesdays:</strong> Today has two presenters with untouched reflections and 1 PM survey emails. Dec 16 and Jan 13 are approved; Jan 6 awaits approval. Three older presentations show published slides, a deck awaiting review, and a revision request.</p><p>Upload examples: <a href="/__mock/fixtures/mock-slides.pdf" download>PDF slides</a> · <a href="/__mock/fixtures/mock-slides.pptx" download>PowerPoint slides</a>.</p><p>Try owner for matching, attendance and slide review; student for Jamie’s pending request and attendance; tutor for Alex’s assignments; principlesStudent or appStudent for an upcoming session; unmatchedStudent for a request with no shared availability; historyStudent for completed/missed/cancelled history; archivePresenter for saved reflections and the slide revision request. The main presenter and copresenter accounts still have today’s reflection to complete. All scenario names and records are fictional; the owner account address identifies your local test role. All file links and messages stay local.</p></section><section><h2>Local controls</h2><button data-action="tick">Run reminder tick</button><button data-action="advance">Advance clock one hour</button><button data-action="reset">Reset all mock data</button><p id="result" role="status"></p></section><script>document.querySelectorAll('[data-action]').forEach(b=>b.onclick=async()=>{if(b.dataset.action==='reset'&&!confirm('Erase all local mock changes?'))return;b.disabled=true;try{const r=await fetch('/__mock/'+b.dataset.action,{method:'POST',headers:{'Content-Type':'application/json','X-CSHS-Mock':'1'},body:JSON.stringify({minutes:60})});document.getElementById('result').textContent=JSON.stringify(await r.json());if(b.dataset.action!=='tick')location.reload();}finally{b.disabled=false;}});</script>`));
+        return send(response, 200, page('CSHS preview tools', `<p>Preview time: <strong>${escape(snapshot().now)}</strong>.</p><nav><a href="/">Full CSHS website</a><a href="/html/CSW.html">Website signup</a><a href="/mock-app">Signup app</a><a href="/html/csw-feedback.html">Presenter reflection</a><a href="/html/CSW.html#cs-wednesday">Presentations archive</a><a href="/html/tutoring.html">Tutoring</a><a href="/mock-app?view=calendar">CS Wednesday calendar</a><a href="/mock-app?view=reminder">Schoology draft</a></nav><section><h2>Using the preview</h2><p>Use the website's normal forms to create bookings or tutoring requests. Sign in with your school email, then find the verification code in the <a href="/__mock/inbox" target="_blank">local inbox</a>. No real email is sent.</p><p>The inbox, uploads and calendar tools let you inspect what you create here. The preview starts empty by default. Restarting or resetting clears your local entries.</p></section><section><h2>Local controls</h2><button data-action="tick">Check scheduled reminders</button><button data-action="advance">Advance clock one hour</button><button data-action="reset">Reset local entries</button><p id="result" role="status"></p></section><script>document.querySelectorAll('[data-action]').forEach(b=>b.onclick=async()=>{if(b.dataset.action==='reset'&&!confirm('Erase all local preview entries?'))return;b.disabled=true;try{const r=await fetch('/__mock/'+b.dataset.action,{method:'POST',headers:{'Content-Type':'application/json','X-CSHS-Mock':'1'},body:JSON.stringify({minutes:60})});document.getElementById('result').textContent=JSON.stringify(await r.json());if(b.dataset.action!=='tick')location.reload();}finally{b.disabled=false;}});</script>`));
       }
       if (route === '/__mock/inbox') return send(response, 200, page('Mock inbox', `<p>Only test messages generated by the real handlers appear here. Refresh after requesting a code.</p><button onclick="location.reload()">Refresh inbox</button>${snapshot().mail.slice().reverse().map(m => `<article><strong>${escape(m.subject)}</strong><p>To: ${escape(m.to)}</p><pre>${escape(m.body)}</pre></article>`).join('') || '<p>No messages yet.</p>'}`));
       if (route === '/__mock/storage') return send(response, 200, page('Mock uploads', `<p>This test-only inspector can see private uploads; normal students only see their own submissions and published archive entries.</p>${snapshot().files.map(f => `<article><a href="${f.url}">${escape(f.name)}</a><p>${f.bytes} bytes · ${escape(f.access)}</p></article>`).join('') || '<p>No files uploaded yet.</p>'}`));
       if (route === '/__mock/calendar') return send(response, 200, page('Mock calendar', `<p>Public availability and private invitations below are isolated test data.</p><pre>${escape(JSON.stringify({ publicEvents: snapshot().calendar, privateInvitations: snapshot().invitations }, null, 2))}</pre>`));
       if (route === '/__mock/external') return send(response, 200, page('External navigation blocked', `<p>The local preview does not contact external websites or send email.</p><p>Blocked target: <code>${escape(url.searchParams.get('target') || '')}</code></p>`));
       if (route === '/__mock/fixtures/mock-slides.pdf' || route === '/__mock/fixtures/mock-slides.pptx') {
+        if (!seedDemo) return send(response, 404, 'Sample files are available only in seeded tests.', 'text/plain');
         const pdf = route.endsWith('.pdf');
         return send(response, 200, pdf ? pdfFixture() : pptxFixture(), pdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.presentationml.presentation', { 'Content-Disposition': `attachment; filename="mock-slides.${pdf ? 'pdf' : 'pptx'}"` });
       }
