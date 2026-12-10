@@ -157,6 +157,12 @@
           document.querySelectorAll('#reflection input, #reflection select, #reflection textarea, #reflection button, #replacement-form input, #replacement-form button, #session, #refresh, #sign-out').forEach((element) => { element.disabled = !enabled; });
         }
         function session() { return model && model.bookings.find((booking) => booking.id === selectedId); }
+        function resetDrafts() {
+          pendingSubmission = null;
+          pendingSlides = null;
+          $('reflection').reset();
+          $('replacement-form').reset();
+        }
         function showSession() {
           const booking = session();
           $('reflection').hidden = !booking || !!booking.feedback;
@@ -186,7 +192,7 @@
           model = nextModel;
           model.bookings = model.bookings.filter((booking) => booking.canSubmit !== false);
           if (previousEmail && previousEmail !== model.email) {
-            pendingSubmission = null; pendingSlides = null; $('reflection').reset(); $('replacement-form').reset();
+            resetDrafts();
           }
           $('verification').hidden = true;
           $('choose-session').hidden = false;
@@ -201,7 +207,7 @@
           const requested = requestedBooking || selectedId;
           selectedId = model.bookings.some((booking) => booking.id === requested) ? requested : (model.bookings[0]?.id || '');
           if (previousBooking && previousBooking !== selectedId) {
-            pendingSubmission = null; pendingSlides = null; $('reflection').reset(); $('replacement-form').reset();
+            resetDrafts();
           }
           $('session').value = selectedId;
           if (!selectedId) message('No completed approved presentations are listed for this email. The form opens after your session ends. If you presented with a group, ask the organizer to check your email on the booking.');
@@ -242,7 +248,9 @@
           finally { busy = false; $('verify').disabled = false; resize(); }
         });
         $('session').addEventListener('change', () => {
-          selectedId = $('session').value; pendingSubmission = null; pendingSlides = null; $('reflection').reset(); $('replacement-form').reset(); showSession();
+          selectedId = $('session').value;
+          resetDrafts();
+          showSession();
         });
         $('refresh').addEventListener('click', async () => {
           if (busy) return;
@@ -251,10 +259,11 @@
           finally { busy = false; formEnabled(true); }
         });
         function signOut(clearStored = true) {
-          token = ''; model = null; selectedId = ''; pendingSubmission = null; pendingSlides = null;
+          token = ''; model = null; selectedId = '';
           if (clearStored) forgetAuth();
-          $('reflection').reset(); $('reflection').hidden = true; $('choose-session').hidden = true;
-          $('slide-status').hidden = true; $('replacement-form').reset();
+          resetDrafts();
+          $('reflection').hidden = true; $('choose-session').hidden = true;
+          $('slide-status').hidden = true;
           $('already-saved').hidden = true; $('verification').hidden = false; $('verify-form').hidden = true;
           $('code').value = ''; $('email').value = ''; $('signed-in').textContent = '';
           $('slides-list').replaceChildren(); $('session').replaceChildren(); $('session-details').textContent = '';

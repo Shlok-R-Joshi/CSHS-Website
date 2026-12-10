@@ -688,13 +688,13 @@ function editBookingAs_(input, organizer) {
         return r && r.id === input.id && (organizer || r.email === email) && holdsSlot_(r);
       })[0];
     if (!r) throw new Error('Reservation not found for this account.');
-    var people = input.presenters === undefined
-      ? (presenters_(r).length > 1 ? presenters_(r) : validatePresenters_(input, r.email))
-      : validatePresenters_(input, r.email);
+    var existingPeople = presenters_(r);
+    var people = input.presenters === undefined && existingPeople.length > 1
+      ? existingPeople : validatePresenters_(input, r.email);
     var name = people.map(function (person) { return person.name; }).join(', ');
     if (!organizer && at_(r.date, c.start) <= new Date())
       throw new Error('Contact an officer to change a past session.');
-    var changedPeople = JSON.stringify(presenters_(r)) !== JSON.stringify(people);
+    var changedPeople = JSON.stringify(existingPeople) !== JSON.stringify(people);
     if (changedPeople && at_(r.date, c.start) > new Date() && people.some(function (person) {
       return dates_().map(record_).filter(function (other) {
         return other && other.id !== r.id && holdsSlot_(other) && isPresenter_(other, person.email) &&

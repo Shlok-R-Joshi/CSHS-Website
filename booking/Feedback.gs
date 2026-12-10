@@ -51,13 +51,14 @@ function feedbackDashboard(token) {
       return r && r.status === 'booked' && (isPresenter_(r, email) || email === organizerEmail_()) &&
         at_(r.date, c.end).getTime() <= Date.now() && !closure_(r.date, c);
     }).map(function (r) {
+      var slides = decks.filter(function (deck) { return deck.bookingId === r.id; });
       return {
         id: r.id, date: r.date, topic: r.topic,
         canSubmit: isPresenter_(r, email),
         names: presenters_(r).map(function (p) { return p.name; }),
         feedback: feedbackRead_(feedbackKey_(r.id, email)),
-        hasSlides: decks.some(function (deck) { return deck.bookingId === r.id; }),
-        slides: decks.filter(function (deck) { return deck.bookingId === r.id; }).map(function (deck) {
+        hasSlides: slides.length > 0,
+        slides: slides.map(function (deck) {
           return { id: deck.id, fileName: deck.fileName, status: deck.status,
             reviewNotes: deck.review && deck.review.decision === 'needs_changes' ? deck.review.notes : '' };
         })
@@ -164,9 +165,10 @@ function feedbackDeck_(booking, email, key, upload) {
       throw new Error('That submission was already used for another file.');
     return old;
   }
-  if (feedbackRecords_('presentation:').length >= CSW_FEEDBACK_LIMIT)
+  var presentations = feedbackRecords_('presentation:');
+  if (presentations.length >= CSW_FEEDBACK_LIMIT)
     throw new Error('The presentation archive needs maintenance. Contact the organizer.');
-  if (feedbackRecords_('presentation:').filter(function (entry) {
+  if (presentations.filter(function (entry) {
     return entry.bookingId === booking.id && entry.uploadedBy === email;
   }).length >= 5) throw new Error('You have submitted five versions. Contact the organizer before uploading another.');
   var folder = feedbackFolder_(), stableName = 'CSW-' + id + '--' + upload.name;
@@ -236,7 +238,7 @@ function submitPresentationFeedback(input) {
       feedbackStore_('feedback-request:' + key, { fingerprint: fingerprint, result: recovered });
       return recovered;
     }
-    if (!old && feedbackRecords_('feedback:').length >= CSW_FEEDBACK_LIMIT)
+    if (feedbackRecords_('feedback:').length >= CSW_FEEDBACK_LIMIT)
       throw new Error('Feedback storage needs maintenance. Contact the organizer.');
     if (!upload && !feedbackRecords_('presentation:').some(function (deck) { return deck.bookingId === booking.id; }))
       throw new Error('Please upload your slides. If another presenter already uploaded them, refresh this page.');

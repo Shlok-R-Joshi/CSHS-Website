@@ -121,11 +121,39 @@
       google.script.run.withSuccessHandler(value => { clearTimeout(timer); resolve(value); }).withFailureHandler(error => { clearTimeout(timer); reject(error); })[method](...args);
     });
   }
-  function logout(clearStored = true) { token = ''; if (clearStored) forgetAuth(); $('moderation').hidden = true; $('verification').hidden = false; $('send-code').hidden = false; $('verify-code').hidden = true; $('queue').replaceChildren(); $('booking').replaceChildren(); $('delivery').replaceChildren(); $('email').value = ''; $('code').value = ''; $('owner-upload').reset(); $('owner-task').value = 'forms'; showTask(); }
+  function logout(clearStored = true) {
+    token = '';
+    if (clearStored) forgetAuth();
+    $('moderation').hidden = true;
+    $('verification').hidden = false;
+    $('send-code').hidden = false;
+    $('verify-code').hidden = true;
+    $('queue').replaceChildren();
+    $('booking').replaceChildren();
+    $('delivery').replaceChildren();
+    $('email').value = '';
+    $('code').value = '';
+    $('owner-upload').reset();
+    $('owner-task').value = 'forms';
+    showTask();
+  }
   async function action(work) {
-    if (busy) return; const activeToken = token; busy = true; document.querySelectorAll('button, input, select, textarea').forEach(b => b.disabled = true);
-    try { message(''); await work(); } catch(e) { if (activeToken && token !== activeToken) return; if (/Verification expired|Verify your school email/.test(e.message || '')) logout(); message(e.message || String(e)); }
-    finally { busy = false; document.querySelectorAll('button, input, select, textarea').forEach(b => b.disabled = false); resize(); }
+    if (busy) return;
+    const activeToken = token;
+    busy = true;
+    document.querySelectorAll('button, input, select, textarea').forEach(b => b.disabled = true);
+    try {
+      message('');
+      await work();
+    } catch (e) {
+      if (activeToken && token !== activeToken) return;
+      if (/Verification expired|Verify your school email/.test(e.message || '')) logout();
+      message(e.message || String(e));
+    } finally {
+      busy = false;
+      document.querySelectorAll('button, input, select, textarea').forEach(b => b.disabled = false);
+      resize();
+    }
   }
   function link(parent, text, url) {
     // Drive links come from the server, never from respondent-supplied URLs.

@@ -37,7 +37,7 @@
       }, 10000)
     : null;
   window.addEventListener('message', (event) => {
-    const trustedOrigin = live && !mock
+    const trustedOrigin = live
       ? /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(event.origin)
       : event.origin === location.origin;
     if (!trustedOrigin || !event.data || event.data.embedId !== embedId) return;

@@ -6,7 +6,6 @@ var TUTORING_COURSES = [
   "Application Development",
   "Intro to Programming",
 ];
-var TUTORING_PERIODS = ["A lunch", "B lunch", "Before school", "After school"];
 
 function tutoringRead_(id) {
   if (!/^[a-zA-Z0-9-]{1,80}$/.test(String(id || "")))
@@ -476,14 +475,12 @@ function tutoringClose(token, id, action, attendance) {
     if (!r) throw new Error("Record not found.");
     if (["cancel", "complete", "deactivate", "not-attended"].indexOf(action) < 0)
       throw new Error("Unknown action.");
-    var target =
-      action === "complete"
-        ? "completed"
-        : action === "not-attended"
-          ? "not-attended"
-        : action === "deactivate"
-          ? "inactive"
-          : "cancelled";
+    var target = {
+      complete: "completed",
+      "not-attended": "not-attended",
+      deactivate: "inactive",
+      cancel: "cancelled",
+    }[action];
     if (r.status === target) return { status: r.status };
     if (
       action === "deactivate"

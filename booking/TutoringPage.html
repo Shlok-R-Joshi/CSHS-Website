@@ -725,13 +725,11 @@
             return minutes(r.end) - minutes(r.start);
           }
           function feedbackResponse(parent, answer, title) {
-            const section = element("details");
-            section.append(element("summary", title), element("p", answer.attended
+            const section = detail(parent, title, answer.attended
               ? "Attended · " + answer.minutes + " minutes · Rating: " + answer.rating + "/5"
-              : "Session did not happen"));
+              : "Session did not happen");
             if (answer.covered) section.append(element("p", "Topics covered: " + answer.covered));
             if (answer.notes) section.append(element("p", "Notes: " + answer.notes));
-            parent.append(section);
           }
           function sessionFeedback(parent, r, admin) {
             if (r.kind !== "request" || !r.feedback || !["approved", "completed", "not-attended"].includes(r.status)) return;
