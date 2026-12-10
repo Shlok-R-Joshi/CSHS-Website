@@ -5,15 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
 
     <title>Computer Science Honor Society</title>
-    <link rel="stylesheet" href="../css/index.css" />
+    <link rel="stylesheet" href="../css/index.css?v=20261012" />
     <link rel="stylesheet" href="../css/CSW.css" />
-    <link rel="stylesheet" href="../css/booking-embed.css" />
+    <link rel="stylesheet" href="../css/booking-embed.css?v=20261012" />
     <script defer src="../js/CSW.js"></script>
-    <script defer src="../js/csw-booking-config.js?v=20261005"></script>
-    <script defer src="../js/csw-booking-embed.js?v=20261005-admin"></script>
+    <script defer src="../js/csw-booking-config.js?v=20261012"></script>
+    <script defer src="../js/signup-links.js?v=20261012"></script>
+    <script defer src="../js/csw-pages.js?v=20261208"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="icon" type="image/x-icon" href="/images/../images/CSHSlogo.png" />
+    <link rel="icon" type="image/x-icon" href="../images/CSHSlogo.png" />
     <link
       href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap"
       rel="stylesheet"
@@ -26,7 +27,7 @@
       <div class="logo">
         <img src="../images/CSHSlogo.png" alt="Logo" />
       </div>
-      <button class="menu-toggle" id="menu-toggle">
+      <button class="menu-toggle" id="menu-toggle" aria-label="Toggle navigation">
         <span class="bar"></span>
         <span class="bar"></span>
         <span class="bar"></span>
@@ -39,6 +40,7 @@
           <li><a href="points.html">View Points</a></li>
           <li><a href="previous.html">Previous Meetings</a></li>
           <li><a href="CSW.html">CS Wednesdays</a></li>
+          <li><a href="tutoring.html">CS Tutoring</a></li>
           <li><a href="media.html">Media</a></li>
         </ul>
       </nav>
@@ -59,22 +61,28 @@
     </main>
     <!--HERO END CONTENT START-->
     <section class="booking-section" id="signup" aria-label="CS Wednesday lunch signup">
-      <div class="setup-notice" id="csw-setup-notice" role="status" aria-live="polite">
-        <img class="loading-logo" src="../images/CSHSlogo.png" alt="Loading signup" />
+      <div class="signup-card">
+        <h2>Present at CS Wednesday</h2>
+        <p>Choose a Wednesday during A lunch and send us your presentation and activity plan.</p>
+        <div class="signup-actions">
+          <a class="signup-button" id="csw-open-form" href="https://script.google.com/a/macros/henricostudents.org/s/AKfycbwYgVT2pCErlo0RmtQFG-ZAAOkMT2StPRUWQQPBRdzZ71bXyG7IqYL7NGSJl91qoogOgw/exec">Reserve a CS Wednesday</a>
+          <a href="calendar.html">View calendar</a>
+          <a href="csw-feedback.html">Presented recently? Share feedback and slides</a>
+        </div>
       </div>
-      <iframe id="csw-booking" title="Choose a CS Wednesday and reserve lunch"></iframe>
-      <p class="booking-fallback">
-        <a id="csw-open-form" target="_blank" rel="noopener">Open signup in a separate tab</a>
-      </p>
-      <noscript>
-        Please enable JavaScript to see the signup calendar. Contact a CSHS officer for help.
-      </noscript>
     </section>
     <section class="cs-wednesday" id="cs-wednesday">
       <div class="cs-wednesday-container">
         <div class="gallery-section">
           <h2>Previous CS Wednesdays</h2>
+          <p>View published presentations, or <a href="csw-feedback.html">submit your feedback and slides</a> after presenting. The owner can sign in below to send post-Wednesday forms and manage slides.</p>
+          <div class="csw-app" data-csw-view="archive">
+            <p class="signup-help" data-csw-status role="status">The presentation archive is being prepared. Previous slides are available below.</p>
+            <iframe title="Published CS Wednesday presentations and owner controls" data-csw-frame hidden loading="lazy" allow="fullscreen" allowfullscreen></iframe>
+            <p><a data-csw-open hidden target="_blank" rel="noopener">Open presentation archive in a new tab</a></p>
+          </div>
           <br />
+          <h3>Earlier presentations</h3>
           <div class="gallery-grid">
             <div class="gallery-item">
               <iframe
@@ -98,10 +106,8 @@
 
     <footer>
       <div class="socials">
-        <span>Follow Us</span>
-        <a href="#">Nothing</a>
-        <a href="#">Here</a>
-        <a href="#">Rn</a>
+        <span>CS Wednesday questions?</span>
+        <a href="mailto:hcps-joshisr1@henricostudents.org">Contact Shlok</a>
       </div>
     </footer>
   </body>

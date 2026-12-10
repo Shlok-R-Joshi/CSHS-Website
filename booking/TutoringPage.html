@@ -1,0 +1,1270 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CS Tutoring</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #10151e;
+        color: #f2f5ff;
+        font:
+          16px/1.6 Arial,
+          sans-serif;
+        padding: 24px;
+      }
+      main {
+        max-width: 980px;
+        margin: auto;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0 0 14px;
+      }
+      h1 {
+        font-size: 30px;
+      }
+      h2 {
+        font-size: 22px;
+      }
+      h3 {
+        font-size: 18px;
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+      }
+      input,
+      select,
+      textarea {
+        width: 100%;
+        padding: 11px;
+        border: 1px solid #526079;
+        border-radius: 7px;
+        background: #172130;
+        color: white;
+      }
+      textarea {
+        min-height: 110px;
+        resize: vertical;
+      }
+      label {
+        display: block;
+        margin-bottom: 14px;
+      }
+      button {
+        border: 1px solid #6683ac;
+        border-radius: 7px;
+        padding: 10px 17px;
+        background: #243b5e;
+        color: white;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #355685;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      summary:focus-visible {
+        outline: 3px solid #9ac4ff;
+        outline-offset: 3px;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: wait;
+      }
+      a {
+        color: #a7ccff;
+      }
+      small,
+      .muted {
+        color: #b7c5d9;
+      }
+      section,
+      .card {
+        padding: 22px;
+        border: 1px solid #354359;
+        border-radius: 12px;
+        margin: 18px 0;
+        background: #141d29;
+      }
+      .page {
+        padding: 0;
+        border: 0;
+        background: transparent;
+      }
+      .card {
+        padding: 18px 0;
+        border: 0;
+        border-bottom: 1px solid #354359;
+        border-radius: 0;
+        margin: 0;
+        background: transparent;
+      }
+      .card > h3 { margin-bottom: 6px; }
+      .card > p { margin-bottom: 8px; }
+      .feedback { margin-top: 16px; }
+      .task { margin-top: 12px; }
+      .task > summary { color: #b9d7ff; }
+      .row {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .row > * {
+        flex: 1;
+        min-width: 140px;
+      }
+      .row button {
+        flex: 0 1 auto;
+      }
+      .tabs {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin: 20px 0;
+      }
+      .tabs button[aria-pressed="true"] {
+        background: #c7e0ff;
+        color: #10151e;
+      }
+      .choice {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .choice input {
+        width: 20px;
+        height: 20px;
+        flex-shrink: 0;
+      }
+      fieldset {
+        border: 1px solid #46556d;
+        border-radius: 8px;
+        margin: 0 0 18px;
+        padding: 15px;
+        min-width: 0;
+      }
+      .availability {
+        overflow: auto;
+      }
+      .availability table {
+        width: 100%;
+        min-width: 450px;
+        text-align: center;
+        border-collapse: collapse;
+      }
+      .availability th,
+      .availability td {
+        padding: 8px;
+        border-bottom: 1px solid #34445b;
+      }
+      .availability input {
+        width: 20px;
+        height: 20px;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: bold;
+        padding: 8px 0;
+      }
+      details p {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      details + details {
+        border-top: 1px solid #354359;
+      }
+      .badge {
+        display: inline-block;
+        padding: 2px 9px;
+        border-radius: 5px;
+        background: #29405a;
+        font-size: 13px;
+        margin-left: 8px;
+      }
+      .pending {
+        background: #594221;
+      }
+      .approved,
+      .active {
+        background: #174b43;
+      }
+      #message {
+        padding: 12px;
+        border-left: 4px solid #86bfff;
+        white-space: pre-wrap;
+      }
+      #message:empty {
+        display: none;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .toolbar {
+        justify-content: space-between;
+      }
+      .toolbar > * {
+        flex: 0 1 auto;
+      }
+      .danger {
+        background: #522c35;
+      }
+      @media (max-width: 550px) {
+        body {
+          padding: 12px;
+        }
+        section,
+        .card {
+          padding: 16px;
+        }
+        .page { padding: 0; }
+        .card { padding: 16px 0; }
+        .row > * {
+          flex: 1 1 100%;
+        }
+        h1 {
+          font-size: 26px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>CS Tutoring</h1>
+      <p class="muted" id="tutoring-intro">
+        Get help from a student who has taken your course, or volunteer as a
+        tutor.
+      </p>
+      <ol class="muted" id="tutoring-steps" aria-label="How tutoring works">
+        <li>Verify your school email and choose Get help or Become a tutor.</li>
+        <li>Tell us your course and availability. Shlok matches students and tutors.</li>
+        <li>Wait for an approval email, then contact your partner to agree where to meet.</li>
+      </ol>
+      <div id="message" role="status" aria-live="polite"></div>
+      <section id="verification">
+        <h2>Verify your school email</h2>
+        <form id="send-code">
+          <label
+            >School email<input
+              id="email"
+              type="email"
+              placeholder="hcps-name@henricostudents.org"
+              required
+              autocomplete="email" /></label
+          ><button>Send code</button>
+        </form>
+        <form id="check-code" hidden>
+          <label
+            >6-digit code<input
+              id="code"
+              inputmode="numeric"
+              pattern="[0-9]{6}"
+              maxlength="6"
+              required
+              autocomplete="one-time-code" /></label
+          ><button>Verify</button>
+        </form>
+      </section>
+      <div id="workspace" hidden>
+        <div class="row toolbar">
+          <p id="signed-in" class="muted"></p>
+          <button id="signout">Sign out</button>
+        </div>
+        <div class="tabs" aria-label="Tutoring pages">
+          <button data-page="help" aria-pressed="true">Get help</button
+          ><button data-page="volunteer" aria-pressed="false">
+            Become a tutor</button
+          ><button data-page="mine" aria-pressed="false">My sessions</button
+          ><button
+            data-page="organizer"
+            aria-pressed="false"
+            id="admin-tab"
+            hidden
+          >
+            Manage tutoring
+          </button>
+        </div>
+        <section id="help" class="page">
+          <h2>Request tutoring</h2>
+          <p class="muted">
+            Request one session below. Your preferred dates are options, not reservations;
+            we’ll email both people after a tutor is matched and the session is approved.
+          </p>
+          <form id="help-form">
+            <label
+              >First and last name<input
+                name="name"
+                maxlength="100"
+                required
+                autocomplete="name"
+            /></label>
+            <label
+              >Course<select name="course" class="course" required></select
+            ></label>
+            <p class="muted">Need a course not listed? <a href="mailto:hcps-joshisr1@henricostudents.org">Email Shlok</a> before requesting a session.</p>
+            <label
+              >What do you need help with?<textarea
+                name="details"
+                maxlength="1000"
+                placeholder="For example: tracing nested if statements and reviewing Boolean expressions."
+                required
+              ></textarea>
+            </label>
+            <fieldset>
+              <legend>Preferred date or dates</legend>
+              <p class="muted">Choose up to five dates that work for this session. Each date must match your weekly availability below.</p>
+              <label>Preferred date<input name="date" type="date" required /></label>
+              <div id="extra-preferred-dates"></div>
+              <button id="add-preferred-date" type="button">Add another date</button>
+            </fieldset>
+            <fieldset>
+              <legend>When are you available? Choose every time that works.</legend>
+              <div class="availability" id="student-times"></div>
+            </fieldset>
+            <p class="muted">
+              Your request stays private. Changes or cancellation:
+              <a href="mailto:hcps-joshisr1@henricostudents.org">email Shlok</a
+              >.
+            </p>
+            <button>Submit request</button>
+          </form>
+        </section>
+        <section id="volunteer" class="page" hidden>
+          <h2>Become a tutor</h2>
+          <p class="muted">
+            Earn 1 service point per hour. Matches depend on how many students
+            need help. Registering does not book a session; wait for an approval email.
+          </p>
+          <form id="tutor-form">
+            <label
+              >First and last name<input
+                name="name"
+                maxlength="100"
+                required
+                autocomplete="name"
+            /></label>
+            <fieldset>
+              <legend>Courses you have taken and can tutor</legend>
+              <div id="tutor-courses"></div>
+            </fieldset>
+            <fieldset>
+              <legend>When are you available?</legend>
+              <div class="availability" id="tutor-times"></div>
+            </fieldset>
+            <label class="choice"
+              ><input name="completed" type="checkbox" required />I have already
+              taken every course selected above.</label
+            ><button>Register as a tutor</button>
+          </form>
+        </section>
+        <section id="mine" class="page" hidden>
+          <div class="row toolbar">
+            <h2>My sessions &amp; registration</h2>
+            <button class="refresh">Refresh</button>
+          </div>
+          <div id="my-list"></div>
+        </section>
+        <section id="organizer" class="page" hidden>
+          <div class="row toolbar">
+            <h2>Manage tutoring</h2>
+            <button class="refresh">Refresh</button>
+          </div>
+          <label
+            >Show<select id="filter">
+              <option value="pending">Needs a match</option>
+              <option value="approved">Approved sessions</option>
+              <option value="attendance">Needs attendance</option>
+              <option value="active">Available tutors</option>
+              <option value="history">History</option>
+              <option value="delivery">Email &amp; invite issues</option>
+            </select></label
+          >
+          <p id="count" class="muted"></p>
+          <div id="admin-list"></div>
+          <details>
+            <summary>Officer access</summary>
+            <a
+              href="https://drhscit.org/cshs/html/CSW.html?manage=1#signup"
+              target="_blank"
+              rel="noopener"
+              >Manage officer access</a
+            >
+          </details>
+        </section>
+      </div>
+      <script>
+        (() => {
+          const $ = (id) => document.getElementById(id);
+          const courses = [
+            "AP Computer Science Principles",
+            "AP Computer Science A",
+            "Application Development",
+            "Intro to Programming",
+          ];
+          const periods = [
+            "A lunch",
+            "B lunch",
+            "Before school",
+            "After school",
+          ];
+          const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+          const live =
+            typeof google !== "undefined" && google.script && google.script.run;
+          let token = "",
+            model = { records: [], role: "" },
+            busy = false;
+          const sessionKey = "csw:verified-session:v1";
+          let authEpoch = 0, draftEmail = "";
+          let requestId = crypto.randomUUID(),
+            tutorId = crypto.randomUUID();
+          let extraPreferredDates = [];
+          function updateDateButtons() {
+            $("add-preferred-date").disabled = busy || extraPreferredDates.length >= 4;
+          }
+          function updateDateBounds() {
+            const minimum = model.schoolYear && model.schoolYear.firstDay > schoolToday()
+              ? model.schoolYear.firstDay : schoolToday();
+            [$("help-form").elements.date, ...extraPreferredDates.map((entry) => entry.input)].forEach((input) => {
+              input.min = minimum;
+              if (model.schoolYear) input.max = model.schoolYear.lastDay;
+            });
+          }
+          function resetPreferredDates() {
+            extraPreferredDates = [];
+            $("extra-preferred-dates").replaceChildren();
+            updateDateButtons();
+          }
+          function addPreferredDate() {
+            if (busy || extraPreferredDates.length >= 4) return;
+            const row = element("div", undefined, "row"), label = element("label", "Another preferred date"),
+              input = element("input"), remove = element("button", "Remove date");
+            input.type = "date"; input.required = true;
+            label.append(input);
+            remove.type = "button";
+            const entry = { row, input };
+            remove.onclick = () => {
+              if (busy) return;
+              extraPreferredDates = extraPreferredDates.filter((item) => item !== entry);
+              row.remove(); updateDateButtons();
+            };
+            row.append(label, remove);
+            extraPreferredDates.push(entry);
+            $("extra-preferred-dates").append(row);
+            updateDateBounds(); updateDateButtons();
+          }
+          function preferredDates(r) {
+            return Array.isArray(r.requestedDates) && r.requestedDates.length
+              ? r.requestedDates : r.requestedDate ? [r.requestedDate] : [];
+          }
+          function forgetSession() {
+            try { sessionStorage.removeItem(sessionKey); } catch (_) {}
+          }
+          function storedSession() {
+            try {
+              const raw = sessionStorage.getItem(sessionKey);
+              if (!raw) return null;
+              const saved = JSON.parse(raw);
+              if (!saved || typeof saved.token !== "string" || !saved.token || saved.token.length > 100 ||
+                  typeof saved.email !== "string" || saved.email.length > 120 ||
+                  !/^[a-z0-9._+-]+@henricostudents\.org$/.test(saved.email) ||
+                  !Number.isFinite(saved.expiresAt) || saved.expiresAt <= Date.now() ||
+                  saved.expiresAt > Date.now() + 1860000) {
+                forgetSession(); return null;
+              }
+              return saved;
+            } catch (_) { forgetSession(); return null; }
+          }
+          function rememberSession(result, email) {
+            try {
+              sessionStorage.setItem(sessionKey, JSON.stringify({
+                token: result.token, email: result.email || email.trim().toLowerCase(),
+                expiresAt: Number.isFinite(result.expiresAt) ? result.expiresAt : Date.now() + 1800000,
+              }));
+            } catch (_) {} // Sign-in still works when browser storage is unavailable.
+          }
+          function resetDrafts() {
+            $("help-form").reset(); $("tutor-form").reset();
+            resetPreferredDates();
+            requestId = crypto.randomUUID(); tutorId = crypto.randomUUID();
+            draftEmail = "";
+          }
+          function clearIdentity(clearDrafts, clearStored = true) {
+            authEpoch++;
+            busy = false;
+            document.querySelectorAll("button").forEach((button) => (button.disabled = false));
+            if (clearStored) forgetSession();
+            token = ""; model = { records: [], role: "" };
+            $("workspace").hidden = true; $("verification").hidden = false;
+            $("check-code").hidden = true; $("code").value = "";
+            $("signed-in").textContent = ""; $("admin-tab").hidden = true;
+            $("my-list").replaceChildren(); $("admin-list").replaceChildren();
+            if (clearDrafts) { resetDrafts(); $("email").value = ""; }
+            show("help");
+          }
+          function element(tag, text, className) {
+            const e = document.createElement(tag);
+            if (text !== undefined) e.textContent = text;
+            if (className) e.className = className;
+            return e;
+          }
+          function option(select, value, text) {
+            const o = element("option", text);
+            o.value = value;
+            select.append(o);
+          }
+          function message(text) {
+            $("message").textContent = text;
+          }
+          function confirmAction(text) {
+            return new Promise((resolve) => {
+              const dialog = document.createElement("dialog");
+              dialog.style.cssText = "background:#182231;color:#fff;border:1px solid #53677f;border-radius:14px;padding:24px;max-width:420px";
+              const prompt = document.createElement("p");
+              prompt.textContent = text;
+              dialog.append(prompt);
+              function finish(answer) { dialog.close(); dialog.remove(); resolve(answer); }
+              [ ["Keep unchanged", false], ["Confirm", true] ].forEach(([label, answer]) => {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.textContent = label;
+                button.style.marginRight = "10px";
+                button.onclick = () => finish(answer);
+                dialog.append(button);
+              });
+              dialog.addEventListener("cancel", (event) => { event.preventDefault(); finish(false); });
+              document.body.append(dialog);
+              dialog.showModal();
+            });
+          }
+          async function action(fn) {
+            if (busy) return;
+            const epoch = authEpoch;
+            busy = true;
+            document
+              .querySelectorAll("button")
+              .forEach((b) => (b.disabled = true));
+            try {
+              message("");
+              await fn();
+            } catch (e) {
+              if (epoch !== authEpoch) return;
+              if (
+                /Verification expired|Verify your school email/.test(
+                  e.message || "",
+                )
+              ) {
+                clearIdentity(false);
+              }
+              message(e.message || String(e));
+            } finally {
+              if (epoch === authEpoch) {
+                busy = false;
+                document
+                  .querySelectorAll("button")
+                  .forEach((b) => (b.disabled = false));
+                updateDateButtons();
+              }
+            }
+          }
+          function call(method, ...args) {
+            if (!live)
+              return Promise.reject(
+                new Error(
+                  "Tutoring is not connected yet. Contact a CSHS officer.",
+                ),
+              );
+            return new Promise((resolve, reject) => {
+              const epoch = authEpoch;
+              const timer = setTimeout(
+                () =>
+                  reject(
+                    new Error(
+                      "The server is taking longer than expected. Refresh My sessions before submitting again.",
+                    ),
+                  ),
+                30000,
+              );
+              google.script.run
+                .withSuccessHandler((r) => {
+                  clearTimeout(timer);
+                  if (epoch !== authEpoch) reject(new Error("Sign-in changed. Please try again."));
+                  else resolve(r);
+                })
+                .withFailureHandler((e) => {
+                  clearTimeout(timer);
+                  reject(epoch !== authEpoch ? new Error("Sign-in changed. Please try again.") : e);
+                })
+                [method](...args);
+            });
+          }
+          function times(id) {
+            const table = element("table"),
+              head = element("tr");
+            head.append(element("th", "Day"));
+            periods.forEach((p) => head.append(element("th", p)));
+            table.append(head);
+            days.forEach((day, i) => {
+              const row = element("tr");
+              row.append(element("th", day));
+              periods.forEach((p, j) => {
+                const cell = element("td"),
+                  input = element("input");
+                input.type = "checkbox";
+                input.value = `${i + 1}:${j}`;
+                input.setAttribute("aria-label", day + " " + p);
+                cell.append(input);
+                row.append(cell);
+              });
+              table.append(row);
+            });
+            $(id).append(table);
+          }
+          function availability(r) {
+            return r.availability
+              .map((s) => {
+                const [day, period] = s.split(":");
+                return days[day - 1] + " " + periods[period];
+              })
+              .join(", ");
+          }
+          function selected(id) {
+            return [...$(id).querySelectorAll("input:checked")].map(
+              (e) => e.value,
+            );
+          }
+          function show(page) {
+            $("tutoring-intro").hidden = page === "organizer";
+            $("tutoring-steps").hidden = page === "organizer";
+            document
+              .querySelectorAll(".page")
+              .forEach((p) => (p.hidden = p.id !== page));
+            document
+              .querySelectorAll("[data-page]")
+              .forEach((b) =>
+                b.setAttribute("aria-pressed", String(b.dataset.page === page)),
+              );
+          }
+          async function refresh() {
+            const currentToken = token, epoch = authEpoch;
+            const next = await call("tutoringDashboard", currentToken);
+            if (currentToken !== token || epoch !== authEpoch) return false;
+            if (draftEmail && draftEmail !== next.email) resetDrafts();
+            draftEmail = next.email;
+            model = next;
+            $("admin-tab").hidden = !model.role;
+            $("signed-in").textContent = model.email;
+            updateDateBounds();
+            render();
+            return true;
+          }
+          async function refreshAfterSubmission(text) {
+            show("mine");
+            message(text);
+            try {
+              await refresh();
+            } catch (e) {
+              const nextStep = /Verification expired|Verify your school email/.test(
+                e.message || "",
+              )
+                ? "Verify your school email again to refresh My sessions."
+                : "My sessions could not refresh. Try Refresh when the connection returns.";
+              throw new Error(
+                text + " Your submission is saved; do not submit it again. " + nextStep,
+              );
+            }
+          }
+          function detail(parent, title, text) {
+            const d = element("details");
+            d.append(element("summary", title));
+            if (text) d.append(element("p", text));
+            parent.append(d);
+            return d;
+          }
+          function makeButton(parent, text, fn, danger = false) {
+            const b = element("button", text, danger ? "danger" : "");
+            b.type = "button";
+            b.onclick = () => action(fn);
+            parent.append(b);
+          }
+          function statusLabel(r) {
+            return {
+              pending: "Waiting for a match",
+              approved: "Session approved",
+              active: "Available for matches",
+              completed: "Attended",
+              "not-attended": "Not attended",
+              cancelled: "Cancelled",
+              inactive: "Not taking new matches",
+            }[r.status] || r.status;
+          }
+          function schoolToday() {
+            return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" })
+              .format(new Date(model.now || Date.now()));
+          }
+          function sessionEnded(r) {
+            const now = new Date(model.now || Date.now());
+            const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(now);
+            const time = new Intl.DateTimeFormat("en-GB", {
+              timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hour12: false,
+            }).format(now);
+            return r.date && r.end && (r.date < today || (r.date === today && r.end <= time));
+          }
+          function sessionMinutes(r) {
+            const minutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+            return minutes(r.end) - minutes(r.start);
+          }
+          function feedbackResponse(parent, answer, title) {
+            const section = detail(parent, title, answer.attended
+              ? "Attended · " + answer.minutes + " minutes · Rating: " + answer.rating + "/5"
+              : "Session did not happen");
+            if (answer.covered) section.append(element("p", "Topics covered: " + answer.covered));
+            if (answer.notes) section.append(element("p", "Notes: " + answer.notes));
+          }
+          function sessionFeedback(parent, r, admin) {
+            if (r.kind !== "request" || !r.feedback || !["approved", "completed", "not-attended"].includes(r.status)) return;
+            const feedback = r.feedback, panel = element("div", undefined, "feedback");
+            panel.append(element("h4", "Post-session form"));
+            if (!sessionEnded(r)) {
+              panel.append(element("p", "The form opens after this session ends.", "muted"));
+              parent.append(panel); return;
+            }
+            const statuses = {
+              none: "Neither participant has submitted yet.",
+              waiting: "One participant has submitted. The other response is still needed.",
+              confirmed: "Both participants reported the same attendance and time." + (r.status === "approved" ? " The organizer still needs to record attendance." : ""),
+              disputed: "The two responses differ. The organizer will review them.",
+              saved: "Your form is saved. Refresh to see the confirmation status.",
+            };
+            panel.append(element("p", statuses[feedback.status] || statuses.none, "muted"));
+            if (admin) {
+              if (["owner", "manager"].includes(model.role))
+                (feedback.reports || []).forEach(answer => feedbackResponse(panel, answer,
+                  answer.role === "tutor" ? "Tutor response" : "Student response"));
+              parent.append(panel); return;
+            }
+            if (![r.email, r.tutorEmail].includes(model.email)) return;
+            if (feedback.mine) {
+              feedbackResponse(panel, feedback.mine, "Your saved response");
+              panel.append(element("p", "Contact Shlok if your response needs correcting.", "muted"));
+              parent.append(panel); return;
+            }
+            const form = element("form"), duration = sessionMinutes(r);
+            form.dataset.sessionFeedback = r.id;
+            function field(title, tag, name) {
+              const label = element("label", title), input = element(tag);
+              input.name = name; label.append(input); form.append(label); return input;
+            }
+            const attended = field("Did this tutoring session happen?", "select", "attended");
+            option(attended, "", "Choose an answer"); option(attended, "yes", "Yes"); option(attended, "no", "No");
+            attended.required = true;
+            const minutes = field("Minutes actually tutored", "input", "minutes");
+            minutes.type = "number"; minutes.min = "1"; minutes.max = String(duration); minutes.step = "1";
+            const rating = field("How helpful was the session?", "select", "rating");
+            option(rating, "", "Choose a rating");
+            [1, 2, 3, 4, 5].forEach(value => option(rating, String(value), value + (value === 1 ? " — Not helpful" : value === 5 ? " — Very helpful" : "")));
+            const covered = field("What did you work on or learn?", "textarea", "covered");
+            covered.maxLength = 500; covered.rows = 3;
+            const notes = field("Anything to improve or tell the organizer? (optional)", "textarea", "notes");
+            notes.maxLength = 500; notes.rows = 3;
+            function attendanceFields() {
+              [minutes, rating, covered].forEach(input => {
+                input.disabled = attended.value !== "yes"; input.required = attended.value === "yes";
+                input.parentElement && (input.parentElement.hidden = attended.value !== "yes");
+              });
+            }
+            attended.onchange = attendanceFields; attendanceFields();
+            form.append(element("p", "Your rating and notes are private to you and officers managing attendance. This form does not award points.", "muted"));
+            const submit = element("button", "Submit post-session form"); submit.type = "submit"; form.append(submit);
+            form.onsubmit = event => {
+              event.preventDefault();
+              action(async () => {
+                if (!["yes", "no"].includes(attended.value)) throw new Error("Choose whether the session happened.");
+                const answer = { attended: attended.value === "yes", minutes: attended.value === "yes" ? Number(minutes.value) : 0,
+                  rating: attended.value === "yes" ? Number(rating.value) : null,
+                  covered: attended.value === "yes" ? covered.value.trim() : "", notes: notes.value.trim() };
+                if (answer.attended && (!Number.isInteger(answer.minutes) || answer.minutes < 1 || answer.minutes > duration))
+                  throw new Error("Enter the minutes actually tutored, from 1 to " + duration + ".");
+                if (answer.attended && (!Number.isInteger(answer.rating) || answer.rating < 1 || answer.rating > 5 || !answer.covered))
+                  throw new Error("Choose a rating and describe what you worked on.");
+                if (answer.covered.length > 500 || answer.notes.length > 500) throw new Error("Keep each written answer to 500 characters.");
+                const currentToken = token, epoch = authEpoch;
+                await call("tutoringSubmitFeedback", { token: currentToken, id: r.id, ...answer });
+                if (currentToken !== token || epoch !== authEpoch) return;
+                feedback.mine = answer; feedback.status = "saved"; render();
+                await refreshAfterSubmission("Post-session form saved. The organizer will review attendance.");
+              });
+            };
+            panel.append(form); parent.append(panel);
+          }
+          function card(r, admin) {
+            const box = element("article", undefined, "card"),
+              heading = element("h3", r.kind === "tutor" ? r.name : r.course);
+            heading.append(element("span", statusLabel(r), "badge " + r.status));
+            box.append(heading);
+            box.append(
+              element(
+                "p",
+                r.kind === "tutor"
+                  ? r.courses.join(", ")
+                  : r.name + " · " + (r.date || preferredDates(r).join(", ")),
+              ),
+            );
+            if (r.start && r.end)
+              box.append(
+                element(
+                  "p",
+                  r.start +
+                    "–" +
+                    r.end +
+                    " Eastern · Tutor: " +
+                    r.tutorName,
+                ),
+              );
+            const info = element("details");
+            info.append(element("summary", "Details"), element("p",
+              r.email + "\n" + (r.details || "") +
+              (r.kind === "request" ? "\n\nPreferred dates: " + preferredDates(r).join(", ") : "") +
+              "\n\nAvailability: " + availability(r)));
+            if (r.tutorEmail) {
+              if (r.room)
+                info.append(element("p", "Previously recorded meeting place: " + r.room, "muted"));
+              if (!admin && r.status === "approved" && !sessionEnded(r))
+                box.append(element("p", "Email each other to agree where to meet before the session."));
+              [
+                { label: "Email student", email: r.email },
+                { label: "Email tutor", email: r.tutorEmail },
+              ].filter((person) => admin || person.email !== model.email).forEach((person) => {
+                const contact = element("a", person.label + ": " + person.email);
+                contact.href = "mailto:" + person.email + "?subject=" + encodeURIComponent("CS tutoring on " + r.date);
+                const contactLine = element("p");
+                contactLine.append(contact);
+                info.append(contactLine);
+              });
+            }
+            if (!admin && r.status === "pending")
+              box.append(element("p", "No session is booked yet. We’ll email you after a match is approved.", "muted"));
+            if (!admin && r.status === "active")
+              box.append(element("p", "Your registration is available to the organizer. We’ll email you when you are matched to a session.", "muted"));
+            if (r.status === "approved" && r.inviteStatus !== "sent")
+              box.append(element("p", admin ? "Invitation needs attention — see Details." : "Approval is saved, but the invitation is not confirmed yet. Check with Shlok before attending.", "muted"));
+            if (r.status === "not-attended")
+              box.append(element("p", "No tutoring time was recorded for this session."));
+            if (r.hours)
+              box.append(
+                element(
+                  "p",
+                  Number(r.hours.toFixed(2)) +
+                    (admin ? " hours recorded." : " service hours recorded. Submit points through the usual CSHS process."),
+                ),
+              );
+            if (r.calendarLink) {
+              const a = element("a", "Calendar invitation");
+              a.href = r.calendarLink;
+              a.target = "_blank";
+              a.rel = "noopener";
+              info.append(a);
+            }
+            if (!admin && ["pending", "approved", "active"].includes(r.status)) {
+              const changes = element("a", "Request changes");
+              changes.href = "mailto:hcps-joshisr1@henricostudents.org?subject=" +
+                encodeURIComponent("CS tutoring change request — " + r.name) +
+                "&body=" + encodeURIComponent(
+                  "Name: " + r.name + "\nSignup: " + r.id +
+                  "\nCourse: " + (r.course || r.courses.join(", ")) +
+                  "\nDate(s): " + (r.date || preferredDates(r).join(", ") || "Tutor registration") +
+                  "\n\nRequested changes: "
+                );
+              info.append(changes, element("p", "Email Shlok to request changes. Your signup stays unchanged until they are processed.", "muted"));
+            }
+            const attendance = admin && model.role !== "viewer" && r.status === "approved" && sessionEnded(r)
+              ? detail(box, "Review & record attendance") : null;
+            if (attendance) attendance.className = "task";
+            if (!admin) sessionFeedback(box, r, false);
+            else if (sessionEnded(r)) sessionFeedback(attendance || info, r, true);
+            if (admin) {
+              if (r.mail.length || r.inviteStatus)
+                info.append(element("h4", "Email & invitation status"), element("p",
+                  (r.inviteStatus ? "Calendar: " + r.inviteStatus + "\n" : "") +
+                    r.mail.map((m) => m.label + ": " + m.status).join("\n") +
+                    "\nCheck the inbox for uncertain deliveries. An expired invitation was not delivered before the session."
+                ));
+              if (r.status === "pending" && model.role === "owner")
+                matchForm(box, r);
+              if (model.role !== "viewer") {
+                const buttons = element("div", undefined, "row"), otherActions = element("div", undefined, "row");
+                if (["pending", "approved"].includes(r.status))
+                  makeButton(
+                    otherActions,
+                    r.status === "pending"
+                      ? "Decline request"
+                      : "Cancel session",
+                    async () => {
+                      if (
+                        !(await confirmAction(
+                          "Cancel this request and notify the people involved?",
+                        ))
+                      )
+                        return;
+                      await call("tutoringClose", token, r.id, "cancel");
+                      await refresh();
+                      message("Request cancelled.");
+                    },
+                    true,
+                  );
+                if (attendance) {
+                  const actualLabel = element("label", "Minutes actually tutored"),
+                    actual = element("input"),
+                    duration = sessionMinutes(r);
+                  actual.type = "number";
+                  actual.min = "1";
+                  actual.max = String(duration);
+                  actual.step = "1";
+                  actual.value = String(duration);
+                  actual.required = true;
+                  actualLabel.append(actual);
+                  buttons.append(actualLabel);
+                  makeButton(buttons, "Record attendance", async () => {
+                    const minutes = Number(actual.value);
+                    if (!Number.isInteger(minutes) || minutes < 1 || minutes > duration)
+                      throw new Error("Enter the minutes actually tutored, from 1 to " + duration + ".");
+                    if (
+                      !(await confirmAction(
+                        "Record " + minutes + " minutes of tutoring with both participants?",
+                      ))
+                    )
+                      return;
+                    await call("tutoringClose", token, r.id, "complete", { minutes });
+                    await refresh();
+                    message(
+                      "Attendance recorded. Service points still need to be logged.",
+                    );
+                  });
+                  makeButton(buttons, "Not attended", async () => {
+                    if (!(await confirmAction("Mark this session as not attended? No service time will be recorded."))) return;
+                    await call("tutoringClose", token, r.id, "not-attended");
+                    await refresh();
+                    message("Session marked not attended. No service hours recorded.");
+                  });
+                }
+                if (r.status === "active")
+                  makeButton(otherActions, "Stop new matches", async () => {
+                    if (
+                      !(await confirmAction(
+                        "Stop new matches for this tutor? Existing sessions remain scheduled.",
+                      ))
+                    )
+                      return;
+                    await call("tutoringClose", token, r.id, "deactivate");
+                    await refresh();
+                  });
+                if (attendance) attendance.append(buttons);
+                if (otherActions.children.length) info.append(otherActions);
+              }
+            }
+            box.append(info);
+            return box;
+          }
+          function matchForm(parent, r) {
+            const d = element("details"),
+              f = element("form");
+            d.className = "task";
+            d.append(element("summary", "Match & approve"));
+            const tutors = model.records.filter(
+              (t) =>
+                t.kind === "tutor" &&
+                t.status === "active" &&
+                t.email !== r.email &&
+                t.courses.includes(r.course) &&
+                t.availability.some((a) => r.availability.includes(a)),
+            );
+            if (!tutors.length) {
+              d.append(
+                element("p", "No active tutor matches this course and availability yet. Keep the request pending and contact the student about other times."),
+              );
+              parent.append(d);
+              return;
+            }
+            function field(label, type, name, value = "") {
+              const l = element("label", label),
+                e = element(type === "select" ? "select" : "input");
+              if (type !== "select") e.type = type;
+              e.name = name;
+              e.required = true;
+              if (value) e.value = value;
+              l.append(e);
+              f.append(l);
+              return e;
+            }
+            const tutor = field("Tutor", "select", "tutorId");
+            tutors.forEach((t) => option(tutor, t.id, t.name));
+            const dateInput = field(
+              "Session date",
+              "date",
+              "date",
+              preferredDates(r).find((date) => date >= schoolToday()) || r.requestedDate,
+            );
+            dateInput.min = schoolToday();
+            if (model.schoolYear) dateInput.max = model.schoolYear.lastDay;
+            const period = field("Shared availability", "select", "period");
+            function updatePeriods() {
+              period.replaceChildren();
+              const t = tutors.find((t) => t.id === tutor.value),
+                day = new Date(dateInput.value + "T12:00:00Z").getUTCDay();
+              periods.forEach((p, i) => {
+                if (
+                  t &&
+                  t.availability.includes(day + ":" + i) &&
+                  r.availability.includes(day + ":" + i)
+                )
+                  option(period, i, p);
+              });
+              if (!period.options.length)
+                option(period, "", "No shared availability on this date");
+            }
+            tutor.onchange = updatePeriods;
+            dateInput.onchange = updatePeriods;
+            f.append(element("p", "Preferred dates: " + preferredDates(r).join(", ") + ". Choose a suggestion or arrange another date with the student.", "muted"));
+            const suggestions = element("div", undefined, "row");
+            preferredDates(r).forEach((date) => {
+              const choose = element("button", "Use " + date);
+              choose.type = "button";
+              choose.onclick = () => { dateInput.value = date; updatePeriods(); };
+              suggestions.append(choose);
+            });
+            f.append(suggestions);
+            updatePeriods();
+            field("Start time (Eastern)", "time", "start");
+            field("End time (Eastern)", "time", "end");
+            f.append(element("p", "Both participants receive each other’s school email and arrange where to meet.", "muted"));
+            const label = element("label", undefined, "choice"),
+              check = element("input");
+            check.type = "checkbox";
+            check.required = true;
+            label.append(
+              check,
+              document.createTextNode(
+                "I checked the school calendar and bell times.",
+              ),
+            );
+            f.append(label);
+            const approve = element("button", "Approve & send invitations");
+            f.append(approve);
+            f.onsubmit = (e) => {
+              e.preventDefault();
+              action(async () => {
+                const data = Object.fromEntries(new FormData(f));
+                if (data.period === "") throw new Error("Choose a date when both people share availability.");
+                await call("tutoringApprove", {
+                  ...data,
+                  token,
+                  id: r.id,
+                  schoolDayConfirmed: check.checked,
+                });
+                await refresh();
+                message(
+                  "Session approved. Check its delivery status for emails and invitations.",
+                );
+              });
+            };
+            d.append(f);
+            parent.append(d);
+          }
+          function matchesFilter(r, filter) {
+            if (filter === "history") return ["cancelled", "completed", "not-attended", "inactive"].includes(r.status);
+            if (filter === "attendance") return r.status === "approved" && sessionEnded(r);
+            if (filter === "delivery") return ["pending", "expired"].includes(r.inviteStatus) ||
+              r.mail.some(m => ["pending", "unknown", "sending"].includes(m.status));
+            return r.status === filter;
+          }
+          function render() {
+            $("my-list").replaceChildren();
+            const mine = model.records.filter(
+              (r) => r.email === model.email || r.tutorEmail === model.email,
+            );
+            if (!mine.length)
+              $("my-list").append(
+                element("p", "No requests or registrations yet."),
+              );
+            mine.sort((a, b) => (b.date || b.requestedDate || b.createdAt || "").localeCompare(a.date || a.requestedDate || a.createdAt || ""));
+            mine.forEach((r) => $("my-list").append(card(r, false)));
+            const filter = $("filter").value;
+            const records = model.records.filter(r => matchesFilter(r, filter));
+            $("count").textContent =
+              records.length +
+              " " +
+              (records.length === 1 ? "record" : "records");
+            $("admin-list").replaceChildren();
+            records.sort((a, b) => (a.date || a.requestedDate || a.createdAt || "").localeCompare(b.date || b.requestedDate || b.createdAt || ""));
+            records.forEach((r) => $("admin-list").append(card(r, true)));
+            if (!records.length)
+              $("admin-list").append(element("p", "Nothing here right now."));
+          }
+          times("student-times");
+          times("tutor-times");
+          const select = document.querySelector("select.course");
+          option(select, "", "Select a course");
+          select.value = "";
+          courses.forEach((c) => option(select, c, c));
+          courses.forEach((c) => {
+            const l = element("label", undefined, "choice"),
+              i = element("input");
+            i.type = "checkbox";
+            i.value = c;
+            l.append(i, document.createTextNode(c));
+            $("tutor-courses").append(l);
+          });
+          updateDateBounds();
+          $("add-preferred-date").onclick = addPreferredDate;
+          $("send-code").onsubmit = (e) => {
+            e.preventDefault();
+            action(async () => {
+              await call("requestCode", $("email").value);
+              $("check-code").hidden = false;
+              message("Check your school email for a code.");
+            });
+          };
+          $("check-code").onsubmit = (e) => {
+            e.preventDefault();
+            action(async () => {
+              const result = await call(
+                "verifyCode",
+                $("email").value,
+                $("code").value,
+              );
+              token = result.token;
+              rememberSession(result, $("email").value);
+              if (await refresh()) {
+                $("verification").hidden = true;
+                $("workspace").hidden = false;
+                show(model.role ? "organizer" : "help");
+              }
+            });
+          };
+          $("help-form").onsubmit = (e) => {
+            e.preventDefault();
+            action(async () => {
+              const data = Object.fromEntries(new FormData(e.target));
+              if (!data.course) throw new Error("Select a course.");
+              const availability = selected("student-times");
+              if (!availability.length)
+                throw new Error("Choose your availability.");
+              const dates = [...new Set([data.date, ...extraPreferredDates.map((entry) => entry.input.value)])];
+              if (dates.some((date) => !date)) throw new Error("Fill in each preferred date or remove the extra date.");
+              await call("tutoringSubmit", {
+                ...data,
+                dates,
+                course: data.course,
+                availability,
+                kind: "request",
+                token,
+                requestId,
+              });
+              requestId = crypto.randomUUID();
+              e.target.reset();
+              resetPreferredDates();
+              await refreshAfterSubmission(
+                "Request submitted. Wait for an approval email before attending.",
+              );
+            });
+          };
+          $("tutor-form").onsubmit = (e) => {
+            e.preventDefault();
+            action(async () => {
+              const data = Object.fromEntries(new FormData(e.target)),
+                choices = selected("tutor-courses");
+              if (!choices.length)
+                throw new Error("Choose at least one completed course.");
+              const availability = selected("tutor-times");
+              if (!availability.length)
+                throw new Error("Choose your availability.");
+              await call("tutoringSubmit", {
+                name: data.name,
+                courses: choices,
+                availability,
+                completed: true,
+                kind: "tutor",
+                token,
+                requestId: tutorId,
+              });
+              tutorId = crypto.randomUUID();
+              e.target.reset();
+              await refreshAfterSubmission(
+                "Tutor registration received. We’ll email you when a session is approved.",
+              );
+            });
+          };
+          document
+            .querySelectorAll("[data-page]")
+            .forEach((b) => (b.onclick = () => show(b.dataset.page)));
+          document
+            .querySelectorAll(".refresh")
+            .forEach((b) => (b.onclick = () => action(refresh)));
+          $("filter").onchange = render;
+          $("signout").onclick = () => {
+            clearIdentity(true);
+            message("Signed out.");
+          };
+          if (!live) {
+            $("verification").hidden = true;
+            message(
+              "Tutoring is not connected yet. Email hcps-joshisr1@henricostudents.org for help.",
+            );
+          } else {
+            const saved = storedSession();
+            if (saved) {
+              token = saved.token; draftEmail = saved.email; $("email").value = saved.email;
+              action(async () => {
+                if (await refresh()) {
+                  $("verification").hidden = true; $("workspace").hidden = false;
+                  show(model.role ? "organizer" : "help");
+                }
+              });
+            }
+          }
+          if (typeof window !== "undefined" && window.addEventListener) {
+            window.addEventListener("storage", (event) => {
+              if (event.key !== sessionKey && event.key !== null) return;
+              if (!token) return;
+              let next;
+              try { next = event.newValue ? JSON.parse(event.newValue) : null; } catch (_) {}
+              if (!next || next.token !== token) {
+                clearIdentity(true, false);
+                message("Sign-in changed in this tab. Verify your email or refresh to continue.");
+              }
+            });
+          }
+          function resize(params) {
+            if (!/^[a-zA-Z0-9-]{36}$/.test(params.embedId || "")) return;
+            const send = () =>
+              window.top.postMessage(
+                {
+                  type: "tutoring:resize",
+                  embedId: params.embedId,
+                  height:
+                    Math.ceil(document.body.getBoundingClientRect().height) +
+                    30,
+                },
+                "*",
+              );
+            new ResizeObserver(send).observe(document.body);
+            send();
+          }
+          if (live)
+            google.script.url.getLocation((loc) => resize(loc.parameter));
+          else resize(Object.fromEntries(new URLSearchParams(location.search)));
+        })();
+      </script>
+    </main>
+  </body>
+</html>

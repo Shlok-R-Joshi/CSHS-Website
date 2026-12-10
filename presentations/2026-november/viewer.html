@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>November 17, 2026 CSHS Meeting</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #000; color: #fff; font-family: Arial, sans-serif; }
+    .slide[hidden] { display: none; }
+    .slide { height: calc(100vh - 46px); display: flex; align-items: center; justify-content: center; }
+    .artwork { position: relative; width: min(100%, calc((100vh - 46px) * 16 / 9)); }
+    .artwork img { display: block; width: 100%; height: auto; }
+    .slide-link { position: absolute; }
+    .slide-link:focus-visible { outline: 2px solid white; }
+    nav { height: 46px; display: flex; align-items: center; gap: 12px; padding: 6px 14px; background: #f3f6fc; color: #162844; }
+    button, select { font: inherit; border: 0; border-radius: 5px; padding: 5px 10px; background: white; color: #162844; cursor: pointer; }
+    button:disabled { opacity: .35; cursor: default; }
+    button:focus-visible, select:focus-visible { outline: 2px solid #2674dc; }
+  </style>
+</head>
+<body>
+  <section class="slide">
+    <div class="artwork">
+      <img src="slide-01.png" alt="Computer Science Honors Society November Meeting 11/17/26" width="1600" height="900">
+    </div>
+  </section>
+  <section class="slide" hidden>
+    <div class="artwork">
+      <img src="slide-02.png" alt="● In order to remain in CSHS, members must earn 10 total points during the school year, with at least 2.5 points coming from meetings. Each meeting, members earn 0.5 meeting points. ● Service Awards BRONZE 25 points SILVER 50 points GOLD 100 points CSHS Point Requirements Make sure you attend at least 5 club meetings throughout the school year." width="1600" height="900">
+    </div>
+  </section>
+  <section class="slide" hidden>
+    <div class="artwork">
+      <img src="slide-03.png" alt="● Point Categories ● Logging Points ○ To log CSHS Service points, visit https://drhscit.org/cshs-points/ ○ You cannot log both CSHS and Community Service Hours for the same event (no double dipping!) ○ You must meet point requirements to be considered for an ofﬁcer position. CSHS Points Participation Awarded for participating in CS-related activities or completing veriﬁable CS course(s) (points vary) Service 1 point per hour of volunteering in OR organizing a CS-related activity Meeting 0.5 points for Attending and participating in CSHS meetings" width="1600" height="900">
+      <a class="slide-link" href="https://drhscit.org/cshs-points/" style="left:54.480%;top:64.627%;width:31.542%;height:4.444%" aria-label="Log CSHS points" target="_blank" rel="noopener noreferrer"></a>
+    </div>
+  </section>
+  <section class="slide" hidden>
+    <div class="artwork">
+      <img src="slide-04.png" alt="CS Tutoring SERVICE OPPORTUNITY - Students may sign up to as a tutor to help with courses they have already taken previously. - Students may also sign up to receive tutoring help for any of the computer science courses they are currently taking. - Tutors will receive 0.5 service point per 30 minutes." width="1600" height="900">
+    </div>
+  </section>
+  <section class="slide" hidden>
+    <div class="artwork">
+      <img src="slide-05.png" alt="CS Wednesdays SERVICE OPPORTUNITY - Students may lead a CS discussion for service points and members will receive participation points for attending - Volunteers will receive one service point per hour they worked on it. - Time: Wednesdays during lunch - Location: Will take place in room SC2" width="1600" height="900">
+    </div>
+  </section>
+  <section class="slide" hidden>
+    <div class="artwork">
+      <img src="slide-06.png" alt="CSHS Website Our website contains information and resources about CSHS, including meeting dates, presentations, tutoring forms, and points forms. https://drhscit.org/cshs/" width="1600" height="900">
+      <a class="slide-link" href="https://drhscit.org/cshs/" style="left:43.341%;top:24.548%;width:51.649%;height:45.644%" aria-label="CSHS website" target="_blank" rel="noopener noreferrer"></a>
+      <a class="slide-link" href="https://drhscit.org/cshs/" style="left:10.521%;top:52.120%;width:25.007%;height:4.665%" aria-label="CSHS website URL" target="_blank" rel="noopener noreferrer"></a>
+    </div>
+  </section>
+  <section class="slide" hidden>
+    <div class="artwork">
+      <img src="slide-07.png" alt="Escape Room https://tinyurl.com/CSHS26EscapeRoom" width="1600" height="900">
+      <a class="slide-link" href="https://tinyurl.com/CSHS26EscapeRoom" style="left:11.150%;top:51.759%;width:77.701%;height:8.296%" aria-label="November escape room" target="_blank" rel="noopener noreferrer"></a>
+    </div>
+  </section>
+  <nav aria-label="Slide controls">
+    <button id="back" aria-label="Previous slide">&#8249;</button>
+    <select id="slide" aria-label="Choose slide">
+      <option value="0">1 / 7</option>
+      <option value="1">2 / 7</option>
+      <option value="2">3 / 7</option>
+      <option value="3">4 / 7</option>
+      <option value="4">5 / 7</option>
+      <option value="5">6 / 7</option>
+      <option value="6">7 / 7</option>
+    </select>
+    <button id="forward" aria-label="Next slide">&#8250;</button>
+  </nav>
+  <script>
+    const slides = [...document.querySelectorAll('.slide')];
+    const pick = document.getElementById('slide');
+    let current = 0;
+    function show(index) {
+      current = Math.max(0, Math.min(slides.length - 1, index));
+      slides.forEach((slide, i) => { slide.hidden = i !== current; });
+      pick.value = current;
+      document.getElementById('back').disabled = current === 0;
+      document.getElementById('forward').disabled = current === slides.length - 1;
+    }
+    document.getElementById('back').onclick = () => show(current - 1);
+    document.getElementById('forward').onclick = () => show(current + 1);
+    pick.onchange = () => show(Number(pick.value));
+    document.addEventListener('keydown', event => {
+      if (event.target === pick) return;
+      if (event.key === 'ArrowRight') { event.preventDefault(); show(current + 1); }
+      if (event.key === 'ArrowLeft') { event.preventDefault(); show(current - 1); }
+    });
+    show(0);
+  </script>
+</body>
+</html>

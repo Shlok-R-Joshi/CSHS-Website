@@ -366,17 +366,18 @@
         font-size: 19px;
       }
       .signup-card {
-        padding: 22px;
-        margin-top: 14px;
-        background: #181f2c;
-        border: 1px solid #3f4d65;
-        border-radius: 12px;
+        padding: 18px 0;
+        margin: 0;
+        background: transparent;
+        border: 0;
+        border-bottom: 1px solid #3f4d65;
+        border-radius: 0;
         overflow-wrap: anywhere;
       }
       .signup-card h3 {
-        font-size: 21px;
+        font-size: 19px;
         line-height: 1.5;
-        margin: 10px 0;
+        margin: 6px 0 4px;
       }
       .signup-top {
         display: flex;
@@ -407,14 +408,13 @@
       .signup-grid {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 20px;
-        margin-top: 20px;
+        gap: 12px;
+        margin-top: 12px;
       }
       .signup-label {
         display: block;
-        font-size: 12px;
-        text-transform: uppercase;
-        letter-spacing: 0.07em;
+        font-size: 13px;
+        font-weight: 600;
         color: #b3c4e2;
         margin-bottom: 6px;
       }
@@ -424,7 +424,10 @@
         font-size: 15px;
       }
       .signup-card .actions {
-        padding-top: 18px;
+        margin-top: 12px;
+      }
+      .signup-details .actions {
+        padding-top: 12px;
         border-top: 1px solid #3f4d65;
       }
       .signup-card .actions button {
@@ -437,9 +440,7 @@
         background: #35232c;
       }
       .signup-details {
-        margin-top: 20px;
-        border-top: 1px solid #3f4d65;
-        padding-top: 15px;
+        margin-top: 12px;
       }
       .signup-details summary,
       .organizer-history > summary {
@@ -522,40 +523,16 @@
         color: #ffe0a0;
         border-color: #98782f;
       }
-      .signup-details {
-        margin-top: 12px;
-        padding-top: 8px;
-      }
-      .signup-details > summary {
-        display: inline-block;
-        padding: 8px 14px;
-        border: 1px solid #53647f;
-        border-radius: 8px;
-      }
-      .signup-details > summary::before {
-        content: '+ ';
-      }
-      .signup-details[open] > summary::before {
-        content: '− ';
-      }
-      .signup-card h3 {
-        font-size: 19px;
-        margin: 8px 0 4px;
-      }
-      .signup-card .actions {
-        margin-top: 14px;
-        padding-top: 14px;
-      }
       .signup-contact {
-        display: inline-block;
-        margin-bottom: 8px;
+        display: block;
+        margin-top: 8px;
       }
       @media (max-width: 600px) {
         #organizer-section {
           padding: 18px;
         }
         .signup-card {
-          padding: 16px;
+          padding: 16px 0;
         }
         .signup-grid {
           grid-template-columns: 1fr;
@@ -693,8 +670,13 @@
               </div>
             </div>
             <p class="note" id="verification"></p>
-            <label for="name">Name(s) (First and Last)</label>
-            <input id="name" autocomplete="name" placeholder="e.g. John Doe, Jane Doe" maxlength="100" required />
+            <button type="button" id="sign-out" hidden>Sign out / use another email</button>
+            <label for="name">Your name (First and Last)</label>
+            <input id="name" autocomplete="name" placeholder="Your first and last name" maxlength="100" required />
+            <p class="note">Your verified school email above is your presenter email.</p>
+            <div id="co-presenters"></div>
+            <button type="button" id="add-presenter">Add another presenter</button>
+            <p class="note">Up to three presenters. Enter each person's name and school email so everyone receives invitations, reminders, and the post-presentation reflection.</p>
             <label for="topic">Presentation Topic</label>
             <input
               id="topic"
@@ -747,16 +729,21 @@
     >
       <div class="organizer-header">
         <div>
-          <h2 id="organizer-heading" tabindex="-1">CS Wednesday dashboard</h2>
+          <h2 id="organizer-heading" tabindex="-1">Manage CS Wednesdays</h2>
         </div>
         <button type="button" id="organizer-refresh">Refresh</button>
       </div>
       <div class="status" id="organizer-status" role="status" aria-live="polite"></div>
       <form id="edit-form" class="summary" hidden>
-        <h3>Organizer: edit reservation</h3>
+        <h3>Edit signup</h3>
         <p class="note" id="edit-date"></p>
-        <label for="edit-name">Name(s) (First and Last)</label>
-        <input id="edit-name" placeholder="e.g. John Doe, Jane Doe" maxlength="100" required />
+        <label for="edit-name">Submitting presenter's name</label>
+        <input id="edit-name" maxlength="100" required />
+        <label for="edit-email">Verified submitter's school email</label>
+        <input id="edit-email" type="email" readonly />
+        <p class="note">The verified submitter stays on this booking. Add or correct the other presenters below.</p>
+        <div id="edit-co-presenters"></div>
+        <button type="button" id="edit-add-presenter">Add another presenter</button>
         <label for="edit-topic">Presentation Topic</label>
         <input id="edit-topic" maxlength="120" required />
         <label for="edit-activity">Activity Plan</label>
@@ -902,10 +889,31 @@
         // Short way to find an element by its ID.
         const $ = (id) => document.getElementById(id);
         const live = !!(window.google && google.script && google.script.run);
+        // One verified session per browser tab; the server still checks every private request.
+        const authKey = 'csw:verified-session:v1';
+        function forgetAuth() { try { sessionStorage.removeItem(authKey); } catch (_) {} }
+        function savedAuth() {
+          try {
+            const saved = JSON.parse(sessionStorage.getItem(authKey) || 'null');
+            if (!saved) return null;
+            if (typeof saved.token !== 'string' || !saved.token || saved.token.length > 100 ||
+                typeof saved.email !== 'string' || saved.email.length > 120 || !/^[a-z0-9._+-]+@henricostudents\.org$/.test(saved.email) ||
+                !Number.isFinite(saved.expiresAt) || saved.expiresAt <= Date.now() || saved.expiresAt > Date.now() + 1860000) {
+              forgetAuth(); return null;
+            }
+            return saved;
+          } catch (_) { forgetAuth(); return null; }
+        }
+        function rememberAuth(result, email) {
+          const saved = { token: result.token, email: result.email || email.trim().toLowerCase(),
+            expiresAt: Number.isFinite(result.expiresAt) ? result.expiresAt : Date.now() + 1800000 };
+          try { sessionStorage.setItem(authKey, JSON.stringify(saved)); } catch (_) {}
+        }
         let model,
           month,
           chosen = '',
           token = '',
+          draftEmail = '',
           busy = false,
           loading = false,
           pendingDate = '';
@@ -919,6 +927,65 @@
         let dashboardRole = '',
           pendingAccess = null;
         let calendarConfig = null;
+        let coPresenters = [], editCoPresenters = [];
+        function renderPresenters(edit) {
+          const prefix = edit ? 'edit-' : '';
+          const people = edit ? editCoPresenters : coPresenters;
+          const container = $(prefix + 'co-presenters');
+          container.replaceChildren();
+          people.forEach((person, index) => {
+            const row = document.createElement('fieldset');
+            const title = document.createElement('legend');
+            title.textContent = 'Presenter ' + (index + 2);
+            const nameLabel = document.createElement('label');
+            const name = document.createElement('input');
+            name.id = prefix + 'presenter-name-' + index;
+            nameLabel.htmlFor = name.id;
+            nameLabel.textContent = 'First and last name';
+            name.required = true;
+            name.maxLength = 100;
+            name.value = person.name || '';
+            name.addEventListener('input', () => { person.name = name.value; });
+            const emailLabel = document.createElement('label');
+            const email = document.createElement('input');
+            email.id = prefix + 'presenter-email-' + index;
+            emailLabel.htmlFor = email.id;
+            emailLabel.textContent = 'School email';
+            email.type = 'email';
+            email.required = true;
+            email.maxLength = 120;
+            email.pattern = '[a-zA-Z0-9._+\\-]+@henricostudents\\.org';
+            email.placeholder = 'name@henricostudents.org';
+            email.value = person.email || '';
+            email.addEventListener('input', () => { person.email = email.value; });
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.textContent = 'Remove presenter ' + (index + 2);
+            remove.addEventListener('click', () => {
+              if (busy) return;
+              people.splice(index, 1);
+              renderPresenters(edit);
+            });
+            row.append(title, nameLabel, name, emailLabel, email, remove);
+            container.append(row);
+          });
+          $(prefix + 'add-presenter').disabled = people.length >= 2 || busy;
+        }
+        function formPresenters(edit) {
+          const prefix = edit ? 'edit-' : '';
+          return [{ name: $(prefix + 'name').value, email: $(prefix + 'email').value }]
+            .concat(edit ? editCoPresenters : coPresenters)
+            .map((person) => ({ name: person.name.trim(), email: person.email.trim().toLowerCase() }));
+        }
+        ['add-presenter', 'edit-add-presenter'].forEach((id) => {
+          $(id).addEventListener('click', () => {
+            const edit = id.startsWith('edit-');
+            const people = edit ? editCoPresenters : coPresenters;
+            if (people.length >= 2 || busy) return;
+            people.push({ name: '', email: '' });
+            renderPresenters(edit);
+          });
+        });
         const pretty = (d) =>
           new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', {
             timeZone: 'UTC',
@@ -977,9 +1044,13 @@
                   ? 'Choose an available date'
                   : 'Submit request';
           $('send-code').disabled = !live || busy || !!token;
+          $('sign-out').hidden = !token;
+          $('sign-out').disabled = busy;
           $('verify').disabled = busy;
           $('save-edit').disabled = busy || !token;
           $('organizer-refresh').disabled = busy || !token;
+          $('add-presenter').disabled = busy || coPresenters.length >= 2;
+          $('edit-add-presenter').disabled = busy || editCoPresenters.length >= 2;
           for (const filter of ['all', 'pending', 'booked'])
             $('filter-' + filter).disabled = busy || !token;
           for (const id of ['access-review', 'access-save', 'access-discard'])
@@ -1169,20 +1240,24 @@
             controls();
           }
         }
-        function resetExpiredVerification(error) {
+        function resetExpiredVerification(error, clearStored = true) {
           if (
-            !/Verification expired|Verify your school email first|Dashboard permission denied/.test(
+            !/Verification expired|Verify your school email first/.test(
               error.message
             )
           )
             return;
           token = '';
+          if (clearStored) forgetAuth();
           editing = '';
           organizer = false;
           editingAsOrganizer = false;
           $('email').readOnly = false;
           $('verify-area').hidden = true;
           $('edit-form').hidden = true;
+          editCoPresenters = [];
+          $('edit-co-presenters').replaceChildren();
+          ['name', 'email', 'topic', 'activity', 'details'].forEach((key) => { $('edit-' + key).value = ''; });
           $('my-section').hidden = true;
           $('my-bookings').replaceChildren();
           $('organizer-section').hidden = true;
@@ -1202,6 +1277,7 @@
           $('access-members').replaceChildren();
           $('access-status').textContent = '';
           $('verification').textContent = 'Verification expired. Send a new code to continue.';
+          $('code').value = '';
         }
         async function action(fn, status) {
           if (busy) return;
@@ -1235,92 +1311,59 @@
             await loadOrganizer();
             return;
           }
-          const rows = await rpc('myBookings', token);
+          const activeToken = token;
+          const rows = await rpc('myBookings', activeToken);
+          if (!activeToken || token !== activeToken) return;
           $('my-section').hidden = false;
           $('my-bookings').replaceChildren();
           rowButtons = [];
           if (!rows.length) $('my-bookings').textContent = 'No upcoming reservations.';
           rows.forEach((r) => bookingRow(r, $('my-bookings'), false));
         }
-        // Build a reservation card for a student or organizer.
+        function element(tag, text, className) {
+          const node = document.createElement(tag);
+          if (text !== undefined) node.textContent = text;
+          if (className) node.className = className;
+          return node;
+        }
+        function bookingField(parent, label, value) {
+          const block = element('div');
+          block.append(element('span', label, 'signup-label'),
+            element('div', value || 'Not provided', 'signup-value'));
+          parent.append(block);
+        }
+        function deliveryLabel(status) {
+          return {
+            sent: 'Sent', pending: 'Queued', unknown: 'Unconfirmed — check inbox',
+            sending: 'Unconfirmed — check inbox', skipped: 'Not sent — signup inactive'
+          }[status] || 'Not recorded';
+        }
+        // Keep the summary and next action visible; put supporting details together.
         function bookingRow(r, container, asOrganizer) {
-          const row = document.createElement('div');
-          row.className = asOrganizer ? 'signup-card' : 'summary';
+          const row = element('div', undefined, asOrganizer ? 'signup-card' : 'summary');
+          let details;
           if (asOrganizer) {
-            const top = document.createElement('div');
-            top.className = 'signup-top';
-            const date = document.createElement('span');
-            date.className = 'signup-date';
-            date.textContent = pretty(r.date);
-            const badge = document.createElement('span');
-            badge.className = 'signup-state ' + r.status;
-            badge.textContent =
-              r.status === 'cancelled'
-                ? 'Cancelled'
-                : r.status === 'pending'
-                  ? 'Awaiting approval'
-                  : 'Approved';
-            top.append(date, badge);
-            row.append(top);
-            const title = document.createElement('h3');
-            title.textContent = r.topic;
-            row.append(title);
-            const person = document.createElement('p');
-            person.textContent = r.name;
-            row.append(person);
-            const email = document.createElement('a');
-            email.href = 'mailto:' + r.email;
-            email.textContent = r.email;
-            email.className = 'signup-contact';
-            const plans = document.createElement('details');
-            plans.className = 'signup-details';
-            const planSummary = document.createElement('summary');
-            planSummary.textContent = 'View plans';
-            plans.append(planSummary, email);
-            const grid = document.createElement('div');
-            grid.className = 'signup-grid';
-            const field = (parent, label, value) => {
-              const block = document.createElement('div'),
-                key = document.createElement('span'),
-                text = document.createElement('div');
-              key.className = 'signup-label';
-              key.textContent = label;
-              text.className = 'signup-value';
-              text.textContent = value || 'Not provided';
-              block.append(key, text);
-              parent.append(block);
-            };
-            field(grid, 'Activity plan', r.activity);
-            field(grid, 'Meeting outline', r.details);
-            plans.append(grid);
-            row.append(plans);
-            const delivery = document.createElement('details');
-            delivery.className = 'signup-details';
-            const summary = document.createElement('summary');
-            summary.textContent = 'Email status';
-            delivery.append(summary);
-            const info = document.createElement('div');
-            info.className = 'signup-grid';
-            const readable = (s) =>
-              s === 'sent'
-                ? 'Sent'
-                : s === 'pending'
-                  ? 'Queued — automatic retry'
-                  : s === 'unknown' || s === 'sending'
-                    ? 'Delivery unconfirmed — check inbox'
-                    : s === 'skipped'
-                      ? 'Not sent — reservation no longer active'
-                      : 'Not recorded for this older signup';
-            field(info, 'Submission email', readable(r.submission));
-            field(
-              info,
-              'Approval email',
-              r.status === 'pending' ? 'Not sent — awaiting approval' : readable(r.confirmation)
-            );
-            field(info, 'Organizer notification', readable(r.notification));
-            field(info, 'Reservation reference', r.id);
-            delivery.append(info);
-            row.append(delivery);
+            const people = r.presenters || [{ name: r.name, email: r.email }];
+            const top = element('div', undefined, 'signup-top');
+            top.append(element('span', pretty(r.date), 'signup-date'),
+              element('span', { cancelled: 'Cancelled', pending: 'Needs approval', booked: 'Approved' }[r.status] || r.status,
+                'signup-state ' + r.status));
+            row.append(top, element('h3', r.topic), element('p', people.map(person => person.name).join(', ')));
+            details = element('details', undefined, 'signup-details');
+            details.append(element('summary', 'Details'));
+            people.forEach((presenter) => {
+              const email = element('a', presenter.name + ' · ' + presenter.email, 'signup-contact');
+              email.href = 'mailto:' + presenter.email;
+              details.append(email);
+            });
+            const grid = element('div', undefined, 'signup-grid');
+            bookingField(grid, 'Activity plan', r.activity);
+            bookingField(grid, 'Meeting outline', r.details);
+            bookingField(grid, 'Submission email', deliveryLabel(r.submission));
+            bookingField(grid, 'Approval email', r.status === 'pending' ? 'Awaiting approval' : deliveryLabel(r.confirmation));
+            bookingField(grid, 'Organizer notification', deliveryLabel(r.notification));
+            bookingField(grid, 'Reference', r.id);
+            details.append(grid);
           } else {
             const title = document.createElement('h3');
             title.textContent = pretty(r.date) + ' · ' + r.topic;
@@ -1340,14 +1383,16 @@
           status.setAttribute('role', 'status');
           status.setAttribute('aria-live', 'polite');
           row.append(status);
-          if (r.syncPending) status.textContent = 'Calendar update pending.';
+          status.textContent = [r.syncPending ? 'Calendar update pending.' : '',
+            asOrganizer && [r.submission, r.confirmation, r.notification].some(value => ['unknown', 'sending'].includes(value))
+              ? 'Email delivery is unconfirmed. Check the sent inbox before retrying.' : ''].filter(Boolean).join(' ');
           if (!asOrganizer) {
             const note = document.createElement('p');
             note.className = 'note';
             note.textContent =
               'To change or cancel, email hcps-joshisr1@henricostudents.org. Your date remains reserved until the organizer cancels it.';
             const contact = document.createElement('a');
-            contact.textContent = 'Email organizer about this reservation';
+            contact.textContent = 'Request changes by email';
             contact.href =
               'mailto:hcps-joshisr1@henricostudents.org?subject=' +
               encodeURIComponent('CS Wednesday request — ' + r.date) +
@@ -1366,6 +1411,7 @@
             return;
           }
           if (asOrganizer && (r.status === 'cancelled' || dashboardRole === 'viewer')) {
+            row.append(details);
             container.append(row);
             return;
           }
@@ -1404,6 +1450,12 @@
               pretty(r.date) + (asOrganizer ? ' · Organizer edit for ' + r.name : '');
             for (const key of ['name', 'topic', 'activity', 'details'])
               $('edit-' + key).value = r[key] || '';
+            const people = r.presenters || [{ name: r.name, email: r.email }];
+            const submitter = people.find((person) => person.email === r.email) || people[0];
+            $('edit-name').value = submitter.name;
+            $('edit-email').value = r.email || submitter.email;
+            editCoPresenters = people.filter((person) => person !== submitter).map((person) => ({ ...person }));
+            renderPresenters(true);
             $('edit-form').hidden = false;
             $('edit-name').focus();
           });
@@ -1469,12 +1521,17 @@
             }, status)
           );
           rowButtons.push(edit, cancel, confirm, keep);
-          actions.append(edit, cancel, confirm, keep);
-          row.append(actions);
+          const secondary = element('div', undefined, 'actions');
+          secondary.append(edit, cancel, confirm, keep);
+          details.append(secondary);
+          if (actions.children.length) row.append(actions);
+          row.append(details);
           container.append(row);
         }
         async function loadOrganizer() {
-          const access = await rpc('dashboardAccess', token);
+          const activeToken = token;
+          const access = await rpc('dashboardAccess', activeToken);
+          if (!activeToken || token !== activeToken) return;
           dashboardRole = access.role;
           if (!dashboardRole) {
             organizer = false;
@@ -1496,7 +1553,8 @@
           $('access-panel').hidden = dashboardRole !== 'owner';
           $('calendar-panel').hidden = dashboardRole !== 'owner';
           if (dashboardRole === 'owner') renderAccess(access.members);
-          const rows = await rpc('organizerBookings', token);
+          const rows = await rpc('organizerBookings', activeToken);
+          if (token !== activeToken) return;
           $('organizer-section').hidden = false;
           organizerRows = rows;
           renderOrganizer();
@@ -1778,6 +1836,7 @@
               token,
               id: editing,
               name: $('edit-name').value,
+              presenters: formPresenters(true),
               topic: $('edit-topic').value,
               activity: $('edit-activity').value,
               details: $('edit-details').value
@@ -1799,12 +1858,17 @@
         $('verify').addEventListener('click', () =>
           action(async () => {
             const r = await rpc('verifyCode', $('email').value, $('code').value);
+            const verifiedEmail = r.email || $('email').value.trim().toLowerCase();
+            if (draftEmail && draftEmail !== verifiedEmail) clearSignupDraft();
+            draftEmail = verifiedEmail;
             token = r.token;
+            rememberAuth(r, $('email').value);
+            $('email').value = verifiedEmail;
             organizer = r.organizer === true;
             $('email').readOnly = true;
             $('verify-area').hidden = true;
             $('verification').textContent =
-              'School email verified for 30 minutes. Refresh this page to use another account.';
+              'School email verified for up to 30 minutes in this tab. Refreshing keeps you signed in.';
             message(
               organizer
                 ? 'Verified. Your private organizer panel is below the signup form.'
@@ -1827,6 +1891,7 @@
               token,
               date: chosen,
               name: $('name').value,
+              presenters: formPresenters(false),
               topic: $('topic').value,
               activity: $('activity').value,
               details: $('details').value,
@@ -1852,6 +1917,25 @@
             await refresh();
             await reloadMineAfterSuccess();
           });
+        });
+        function clearSignupDraft() {
+          ['name', 'topic', 'activity', 'details'].forEach((id) => { $(id).value = ''; });
+          $('agree').checked = false;
+          coPresenters = []; renderPresenters(false); requestId = crypto.randomUUID();
+        }
+        function signOut(clearStored = true) {
+          resetExpiredVerification(new Error('Verification expired'), clearStored);
+          $('email').value = ''; draftEmail = '';
+          clearSignupDraft();
+          $('verification').textContent = 'Signed out. Enter your school email to continue.';
+          message('Signed out.'); controls();
+        }
+        $('sign-out').addEventListener('click', () => signOut());
+        if (window.addEventListener) window.addEventListener('storage', (event) => {
+          if ((event.key !== authKey && event.key !== null) || !token) return;
+          let next;
+          try { next = event.newValue ? JSON.parse(event.newValue) : null; } catch (_) {}
+          if (!next || next.token !== token) signOut(false);
         });
         $('prev').addEventListener('click', () => move(-1));
         $('next').addEventListener('click', () => move(1));
@@ -1901,9 +1985,28 @@
             sendHeight();
           }
         }
-        refresh().then(() => {
+        refresh().then(async () => {
           if (live) google.script.url.getLocation((loc) => locationReady(loc.parameter));
           else locationReady(Object.fromEntries(new URLSearchParams(location.search)));
+          const saved = live && savedAuth();
+          if (saved) await action(async () => {
+            token = saved.token;
+            draftEmail = saved.email;
+            $('email').value = saved.email;
+            const activeToken = token;
+            let access;
+            try { access = await rpc('dashboardAccess', activeToken); }
+            catch (error) { if (token !== activeToken) return; throw error; }
+            if (token !== activeToken) return;
+            organizer = !!access.role;
+            $('email').readOnly = true;
+            $('verify-area').hidden = true;
+            $('verification').textContent = 'Your verified school email session was restored for this tab.';
+            await mine();
+            if (organizer && !$('organizer-section').hidden) {
+              $('signup-summary').hidden = false; $('student-form').open = false;
+            }
+          });
         });
         // Refresh shared availability while idle, without resetting in-progress form fields.
         setInterval(() => {

@@ -272,9 +272,10 @@ const schedule = () => ({
   ]
 });
 
-function app(responses = {}, parameters = {}) {
+function app(responses = {}, parameters = {}, storage) {
   const h = surface(),
     calls = [];
+  if (storage) h.context.sessionStorage = storage;
   // Keep upcoming/past dashboard tests independent of the day they are run.
   h.context.Date = class extends Date {
     constructor(...args) {
@@ -333,7 +334,91 @@ function app(responses = {}, parameters = {}) {
   return h;
 }
 
-test('dashboard filters use the loaded list; plans and history start collapsed', async () => {
+function authStorage(saved) {
+  const values = new Map(saved ? [['csw:verified-session:v1', JSON.stringify(saved)]] : []);
+  return { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
+}
+const verifiedSession = () => ({ token: 'verified-session', email: 'student@henricostudents.org', expiresAt: Date.now() + 1800000 });
+
+test('verified booking session survives a refresh without extending expiry or storing private data', async () => {
+  const saved = verifiedSession(), storage = authStorage();
+  const first = app({ verifyCode: [saved] }, {}, storage); await pause();
+  first.get('email').value = saved.email; await first.click('verify');
+  assert.deepEqual(JSON.parse(storage.getItem('csw:verified-session:v1')), saved);
+  const restored = app({ dashboardAccess: [{ role: '', members: [] }], myBookings: [[reservation]] }, {}, storage);
+  await pause();
+  assert.equal(restored.calls.filter(c => c.name === 'verifyCode').length, 0);
+  assert.equal(restored.calls.find(c => c.name === 'myBookings').args[0], saved.token);
+  assert.equal(restored.get('my-section').hidden, false);
+  assert.equal(restored.get('email').readOnly, true);
+  assert.deepEqual(JSON.parse(storage.getItem('csw:verified-session:v1')), saved);
+  await restored.click('sign-out');
+  assert.equal(storage.getItem('csw:verified-session:v1'), null);
+  assert.equal(restored.get('my-section').hidden, true);
+  assert.equal(restored.get('my-bookings').children.length, 0);
+  assert.equal(restored.get('email').value, '');
+});
+
+test('booking rejects locally expired or malformed sessions without private requests', async () => {
+  for (const value of [JSON.stringify({ ...verifiedSession(), expiresAt: Date.now() - 1 }), '{broken']) {
+    const storage = authStorage(); storage.setItem('csw:verified-session:v1', value);
+    const h = app({}, {}, storage); await pause();
+    assert.equal(storage.getItem('csw:verified-session:v1'), null);
+    assert.equal(h.calls.some(c => ['dashboardAccess', 'myBookings', 'organizerBookings'].includes(c.name)), false);
+  }
+});
+
+test('server-expired booking sessions clear storage while network failures keep the session', async () => {
+  for (const [error, cleared] of [['Verification expired. Verify your school email again.', true], ['Connection unavailable', false]]) {
+    const storage = authStorage(verifiedSession());
+    const h = app({ dashboardAccess: [new Error(error)] }, {}, storage); await pause();
+    assert.equal(storage.getItem('csw:verified-session:v1') === null, cleared);
+    assert.equal(h.calls.some(c => c.name === 'myBookings'), false);
+    assert.match(h.get('message').textContent, new RegExp(error.split('.')[0]));
+  }
+});
+
+test('late restored booking data cannot return after sign-out', async () => {
+  const storage = authStorage(verifiedSession());
+  const h = app({ dashboardAccess: [{ role: '', members: [] }], myBookings: [noResponse] }, {}, storage); await pause();
+  await h.click('sign-out');
+  h.finishRead([reservation]); await pause();
+  assert.equal(h.get('my-section').hidden, true);
+  assert.equal(h.get('my-bookings').children.length, 0);
+  assert.equal(storage.getItem('csw:verified-session:v1'), null);
+});
+
+test('unavailable session storage still permits booking email verification', async () => {
+  const unavailable = { getItem() { throw Error('Blocked'); }, setItem() { throw Error('Blocked'); }, removeItem() { throw Error('Blocked'); } };
+  const h = app({}, {}, unavailable); await pause(); await h.click('verify');
+  assert.equal(h.get('my-section').hidden, false);
+  assert.equal(h.get('email').readOnly, true);
+});
+
+test('booking keeps a draft for the same presenter after expiry but clears it when another account verifies', async () => {
+  for (const switchAccount of [false, true]) {
+    const firstEmail = 'first@henricostudents.org';
+    const secondEmail = switchAccount ? 'second@henricostudents.org' : firstEmail;
+    const h = app({
+      verifyCode: [{ token: 'first', email: firstEmail }, { token: 'second', email: secondEmail }],
+      myBookings: [[], new Error('Verification expired. Verify your school email again.'), []]
+    });
+    await pause();
+    h.get('email').value = firstEmail; await h.click('verify');
+    for (const id of ['name', 'topic', 'activity', 'details']) h.get(id).value = 'Private draft';
+    h.get('agree').checked = true;
+    await h.click('add-presenter');
+    await h.click('refresh');
+    assert.equal(h.get('email').readOnly, false);
+    h.get('email').value = secondEmail; await h.click('verify');
+    for (const id of ['name', 'topic', 'activity', 'details'])
+      assert.equal(h.get(id).value, switchAccount ? '' : 'Private draft');
+    assert.equal(h.get('agree').checked, !switchAccount);
+    assert.equal(h.get('co-presenters').children.length, switchAccount ? 0 : 1);
+  }
+});
+
+test('dashboard filters use the loaded list; details and history start collapsed', async () => {
   const h = app({
     verifyCode: [{ token: 'owner', organizer: true }],
     organizerBookings: [
@@ -350,9 +435,12 @@ test('dashboard filters use the loaded list; plans and history start collapsed',
   assert.equal(h.get('filter-pending').textContent, 'Needs approval (1)');
   assert.equal(h.get('filter-booked').textContent, 'Approved (1)');
   const all = descendants(h.get('organizer-bookings'));
-  const plans = all.filter((el) => el.children.some((child) => child.textContent === 'View plans'));
-  assert.equal(plans.length, 2);
-  assert(plans.every((el) => !el.open));
+  const details = all.filter((el) => el.className === 'signup-details');
+  assert.equal(details.length, 2, 'one disclosure per signup');
+  assert(details.every((el) => !el.open && el.children[0].textContent === 'Details'));
+  assert(details.every((el) => descendants(el).some(child => child.textContent === 'Edit')));
+  assert(details.every((el) => !descendants(el).some(child => child.textContent === 'Approve request')),
+    'approval stays outside the collapsed details');
   assert(!all.some((el) => el.textContent === 'Old cancelled test'));
   const calls = h.calls.length;
   await h.click('filter-pending');
@@ -373,6 +461,25 @@ test('dashboard filters use the loaded list; plans and history start collapsed',
   const children = history.children.length;
   history.fire('toggle');
   assert.equal(history.children.length, children);
+});
+
+test('compact organizer summaries keep all presenters and delivery warnings visible', async () => {
+  const h = app({
+    verifyCode: [{ token: 'owner', organizer: true }],
+    organizerBookings: [[{ ...reservation, confirmation: 'unknown', syncPending: true,
+      presenters: [{ name: 'First Presenter', email: 'first@henricostudents.org' },
+        { name: 'Second Presenter', email: 'second@henricostudents.org' }] }]]
+  });
+  await pause(); await h.click('verify');
+  const row = descendants(h.get('organizer-bookings')).find(el => el.className === 'signup-card');
+  assert(row.children.some(el => el.textContent === 'First Presenter, Second Presenter'));
+  const details = row.children.find(el => el.className === 'signup-details');
+  assert(!details.open);
+  assert(descendants(details).some(el => el.href === 'mailto:second@henricostudents.org'));
+  const notice = row.children.find(el => el.className === 'status');
+  assert.match(notice.textContent, /Calendar update pending/);
+  assert.match(notice.textContent, /Email delivery is unconfirmed/);
+  assert(!row.children.some(el => el.textContent === 'Cancel signup'));
 });
 
 test('stalled availability request releases loading controls and shows a retry path', async () => {
@@ -457,7 +564,6 @@ test('submitted request stays acknowledged when reservation-list read fails', as
   await h.click('verify');
   await h.submit('signup');
   assert.match(h.get('message').textContent, /Request submitted for/);
-  assert.match(h.get('message').textContent, /Request submitted for/);
   assert.doesNotMatch(h.get('message').textContent, /saved-reference/);
   assert.match(h.get('message').textContent, /Could not refresh your reservation list/);
 });
@@ -525,7 +631,7 @@ test('Google iframe load is not treated as connected until actual widget handsha
   vm.runInNewContext(embed, h.context);
   h.get('csw-booking').fire('load');
   assert.equal(h.get('csw-setup-notice').hidden, false);
-  h.fireTimers(20000);
+  h.fireTimers(10000);
   assert.match(h.get('csw-setup-notice').textContent, /HCPS school account/);
   const embedId = new URL(h.get('csw-booking').src).searchParams.get('embedId');
   events.message({
@@ -559,6 +665,60 @@ const reservation = {
   status: 'booked',
   notification: 'sent'
 };
+
+test('signup collects every presenter email and preserves fields when adding or removing people', async () => {
+  const h = app({ bookSlot: [{ status: 'pending', date: '2026-09-30', submission: 'sent' }] }, { date: '2026-09-30' });
+  await pause();
+  h.get('name').value = 'First Presenter';
+  h.get('email').value = 'first@henricostudents.org';
+  await h.click('verify');
+  await h.click('add-presenter');
+  const fill = (id, value) => {
+    const input = descendants(h.get('co-presenters')).find((el) => el.id === id);
+    input.value = value;
+    input.fire('input');
+  };
+  fill('presenter-name-0', 'Second Presenter');
+  fill('presenter-email-0', ' SECOND@henricostudents.org ');
+  await h.click('add-presenter');
+  assert.equal(h.get('add-presenter').disabled, true);
+  assert.equal(h.get('co-presenters').children.length, 2);
+  rowButton(h, 'co-presenters', 'Remove presenter 3').fire('click');
+  assert.equal(h.get('co-presenters').children.length, 1);
+  assert.equal(descendants(h.get('co-presenters')).find((el) => el.id === 'presenter-name-0').value, 'Second Presenter');
+  await h.submit('signup');
+  const input = h.calls.find((call) => call.name === 'bookSlot').args[0];
+  assert.deepEqual(JSON.parse(JSON.stringify(input.presenters)), [
+    { name: 'First Presenter', email: 'first@henricostudents.org' },
+    { name: 'Second Presenter', email: 'second@henricostudents.org' }
+  ]);
+});
+
+test('organizer group editor keeps the verified submitter and sends all edited presenter details', async () => {
+  const group = { ...reservation, name: 'First, Second', presenters: [
+    { name: 'Second Presenter', email: 'second@henricostudents.org' },
+    { name: 'First Presenter', email: reservation.email }
+  ] };
+  const h = app({
+    verifyCode: [{ token: 'owner', organizer: true }],
+    organizerBookings: [[group], [group]],
+    organizerEditBooking: [{ invited: true }]
+  });
+  await pause();
+  await h.click('verify');
+  rowButton(h, 'organizer-bookings', 'Edit').fire('click');
+  assert.equal(h.get('edit-name').value, 'First Presenter');
+  assert.equal(h.get('edit-email').value, reservation.email);
+  const email = descendants(h.get('edit-co-presenters')).find((el) => el.id === 'edit-presenter-email-0');
+  email.value = 'corrected@henricostudents.org';
+  email.fire('input');
+  await h.submit('edit-form');
+  const input = h.calls.find((call) => call.name === 'organizerEditBooking').args[0];
+  assert.deepEqual(JSON.parse(JSON.stringify(input.presenters)), [
+    { name: 'First Presenter', email: reservation.email },
+    { name: 'Second Presenter', email: 'corrected@henricostudents.org' }
+  ]);
+});
 
 test('cancellation requires explicit confirmation and shows durable feedback beside the list', async () => {
   const h = app({
@@ -649,7 +809,7 @@ test('student reservations are read-only and email link carries reservation refe
   await h.click('verify');
   assert.equal(rowButton(h, 'my-bookings', 'Edit'), undefined);
   assert.equal(rowButton(h, 'my-bookings', 'Cancel signup'), undefined);
-  const link = rowButton(h, 'my-bookings', 'Email organizer about this reservation');
+  const link = rowButton(h, 'my-bookings', 'Request changes by email');
   assert.match(link.href, /^mailto:hcps-joshisr1@henricostudents.org/);
   assert(decodeURIComponent(link.href).includes('Reference: r1'));
   assert(
