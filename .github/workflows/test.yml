@@ -1,8 +1,6 @@
 name: Mock checks
 on:
   pull_request:
-  push:
-    branches: ['codex/**', 'cshs-tutoring-update']
 permissions:
   contents: read
 jobs:

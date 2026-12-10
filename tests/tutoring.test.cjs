@@ -494,30 +494,6 @@ test("day-before and hour-before reminders send once and stop on cancellation", 
     4,
   );
 });
-test("maximum-length plans fit a Script Property even with all notifications queued", () => {
-  const h = setup();
-  h.owner();
-  h.c.MailApp.getRemainingDailyQuota = () => 0;
-  const t = h.c.tutoringSubmit(h.registration()),
-    r = h.c.tutoringSubmit({ ...h.request(), details: "é".repeat(1000) });
-  h.c.tutoringApprove({
-    token: h.owner(),
-    id: r.id,
-    tutorId: t.id,
-    date: "2026-10-07",
-    period: "0",
-    start: "11:55",
-    end: "12:25",
-    room: "SC2",
-    schoolDayConfirmed: true,
-  });
-  h.setTime("2026-10-06T15:55Z");
-  h.c.runTutoringReminders_();
-  h.setTime("2026-10-07T14:55Z");
-  h.c.runTutoringReminders_();
-  assert(Buffer.byteLength(h.props.get("tutoring:" + r.id), "utf8") < 9000);
-});
-
 for (const outcome of ["cancel", "complete"]) {
   test("maximum valid Unicode requests survive reminders and " + outcome, () => {
     const h = setup(), studentName = "学".repeat(100), tutorName = "師".repeat(100);

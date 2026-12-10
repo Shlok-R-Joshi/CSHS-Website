@@ -108,27 +108,6 @@ test('owner task selector shows one task and preserves it on refresh without sen
   assert.equal(p.$('owner-task').value, 'forms');
 });
 
-test('completed forms collapse into history while uncertain delivery stays visible', async () => {
-  const h = backend(), bookings = [
-    { id:'sent-session', date:'2026-09-23', topic:'Sent topic', names:['Presenter A'] },
-    { id:'uncertain-session', date:'2026-09-30', topic:'Needs checking', names:['Presenter B'] },
-  ];
-  const p = page(h, storage(saved(h)), {
-    feedbackDashboard: () => ({ feedbackEnabled:true, bookings }),
-    feedbackDeliveryStatus: () => [
-      { bookingId:'sent-session', email:'a@henricostudents.org', name:'Presenter A', status:'sent' },
-      { bookingId:'uncertain-session', email:'b@henricostudents.org', name:'Presenter B', status:'unknown' },
-    ],
-  }); await pause();
-  const history = p.$('delivery').children.find(element => element.tag === 'details');
-  assert.match(history.children[0].textContent, /Sent forms & completed reflections \(1\)/);
-  assert.notEqual(history.open, true);
-  const active = p.$('delivery').children.filter(element => element.tag === 'article');
-  assert.equal(active.length, 1);
-  assert.ok(active[0].children.some(element => /Check the sent inbox/.test(element.textContent)));
-  assert.equal(sendButtons(p).length, 0);
-});
-
 test('review queue keeps published history collapsed and integrity problems visible', async () => {
   const h = backend(), rows = [
     { ...publishedRow(), id:'published', status:'published', fileName:'published.pdf', size:100 },

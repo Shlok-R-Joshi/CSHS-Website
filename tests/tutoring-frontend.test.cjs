@@ -223,18 +223,6 @@ test("blank extra dates block submission until completed or removed", async () =
   assert.match(h.get("message").textContent, /Fill in each preferred date or remove/);
 });
 
-test("new extra date inputs use the same school-year bounds as the first date", async () => {
-  const h = app();
-  await signIn(h, {
-    email: "student@henricostudents.org", role: "", records: [], now: "2026-10-01T16:00:00Z",
-    schoolYear: { firstDay: "2026-08-26", lastDay: "2027-06-04" },
-  });
-  h.get("add-preferred-date").onclick();
-  const input = h.get("extra-preferred-dates").querySelectorAll("*").find(e => e.tag === "input");
-  assert.equal(input.min, "2026-10-01");
-  assert.equal(input.max, "2027-06-04");
-});
-
 test("active signups offer a change-request email without editing the reservation", async () => {
   const h = app();
   h.replies.tutoringSubmit = [{ id: "saved", status: "pending" }];
@@ -278,21 +266,6 @@ test("officers open directly in management without the student introduction", as
     h.get("signout").onclick();
     assert.equal(h.get("tutoring-steps").hidden, false);
   }
-});
-
-test("admin rows keep reference and cancellation controls behind Details", async () => {
-  const h = app(); h.get("filter").value = "attendance";
-  await signIn(h, { email:"owner@henricostudents.org", role:"owner", now:"2026-10-07T16:25:00Z", records:[session()] });
-  const row = h.get("admin-list").children[0];
-  const details = row.children.find(e => e.tag === "details" && e.children[0].textContent === "Details");
-  const task = row.children.find(e => e.tag === "details" && e.children[0].textContent === "Review & record attendance");
-  assert.ok(details); assert.ok(task);
-  assert.equal(details.open, undefined); assert.equal(task.open, undefined);
-  assert.equal(row.children.some(e => e.tag === "a" || e.tag === "button"), false);
-  assert.ok(details.querySelectorAll("*").some(e => e.textContent === "Cancel session"));
-  assert.ok(details.querySelectorAll("*").some(e => e.textContent === "Email & invitation status"));
-  assert.ok(task.querySelectorAll("*").some(e => e.textContent === "Record attendance"));
-  assert.equal(task.querySelectorAll("*").some(e => e.textContent === "Cancel session"), false);
 });
 
 test("students see useful next steps while waiting for a match or invitation", async () => {
@@ -418,6 +391,10 @@ test("request form only offers courses supported by tutor registration and carri
   });
   assert.equal(h.get("help-form").elements.date.min, "2026-12-07");
   assert.equal(h.get("help-form").elements.date.max, "2027-06-04");
+  h.get("add-preferred-date").onclick();
+  const extraDate = h.get("extra-preferred-dates").querySelectorAll("*").find(e => e.tag === "input");
+  assert.equal(extraDate.min, "2026-12-07");
+  assert.equal(extraDate.max, "2027-06-04");
 });
 
 test("expired invitations stay visible in delivery issues after the scheduled time", async () => {

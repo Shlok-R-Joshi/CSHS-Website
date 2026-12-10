@@ -564,7 +564,6 @@ test('submitted request stays acknowledged when reservation-list read fails', as
   await h.click('verify');
   await h.submit('signup');
   assert.match(h.get('message').textContent, /Request submitted for/);
-  assert.match(h.get('message').textContent, /Request submitted for/);
   assert.doesNotMatch(h.get('message').textContent, /saved-reference/);
   assert.match(h.get('message').textContent, /Could not refresh your reservation list/);
 });

@@ -155,22 +155,13 @@ test('owner and presenter upload retries cannot silently reuse a renamed file', 
   }
 });
 
-test('a saved reflection survives an interrupted final receipt write', () => {
-  const h = setup(), input = h.answer(), set = h.props.set.bind(h.props);
-  let fail = true;
-  h.props.set = (key, value) => { if (fail && key.startsWith('feedback-request:')) { fail = false; throw Error('Lost receipt'); } return set(key, value); };
-  assert.throws(() => h.c.submitPresentationFeedback(input), /Lost receipt/);
-  assert.equal(h.c.feedbackDashboard(h.a).bookings[0].feedback.rating, 4);
-  assert.equal(h.c.submitPresentationFeedback(input).saved, true);
-  assert.equal(h.drive.files.size, 1);
-});
-
 test('an interrupted receipt cannot let a changed retry overwrite a saved reflection, including older records', () => {
   for (const legacy of [false, true]) {
     const h = setup(), input = h.answer(), set = h.props.set.bind(h.props);
     let fail = true;
     h.props.set = (key, value) => { if (fail && key.startsWith('feedback-request:')) { fail = false; throw Error('Lost receipt'); } return set(key, value); };
     assert.throws(() => h.c.submitPresentationFeedback(input), /Lost receipt/);
+    assert.equal(h.c.feedbackDashboard(h.a).bookings[0].feedback.rating, 4);
     const responseKey = h.c.feedbackKey_(h.booking.id, A);
     if (legacy) {
       const old = JSON.parse(h.props.get(responseKey)); delete old.requestFingerprint;
@@ -182,6 +173,7 @@ test('an interrupted receipt cannot let a changed retry overwrite a saved reflec
     assert.equal(h.props.get(responseKey), saved);
     assert.equal(h.drive.files.size, 1);
     assert.equal(h.c.submitPresentationFeedback(input).saved, true);
+    assert.equal(h.drive.files.size, 1);
     assert.equal(h.props.get(responseKey), saved, 'retry recovers the receipt without rewriting saved answers');
   }
 });

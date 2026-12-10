@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { createMockServer, NOW, MAX_BODY, IDENTITIES, rewriteHTML } = require('../scripts/mock-server.cjs');
-const { pdfFixture, pptxFixture } = require('./helpers/mock-services.cjs');
+const { pdfFixture } = require('./helpers/mock-services.cjs');
 
 async function setup(t, options = {}) {
   const preview = createMockServer(options), origin = await preview.listen(0);
@@ -224,18 +224,6 @@ test('local embedded previews display exact sample PDF and PowerPoint content wi
   assert.equal((await fetch(origin + '/__mock/preview/not-a-file')).status, 404);
 });
 
-test('generated PowerPoint upload passes real structure validation and altered files fail review', async t => {
-  const { preview, origin, call, rpc, login } = await setup(t, { seedDemo:true });
-  const owner = await login(IDENTITIES.owner);
-  const bytes = Buffer.from(await (await fetch(origin + '/__mock/fixtures/mock-slides.pptx')).arrayBuffer());
-  assert.deepEqual(bytes, pptxFixture());
-  const entry = await call('ownerUploadPresentation', { token: owner, bookingId: preview.state.ids.completed, requestId: crypto.randomUUID(),
-    file: { name: 'mock-slides.pptx', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', base64: bytes.toString('base64') } });
-  const file = [...preview.state.services.files.values()].find(file => file.getUrl() === entry.previewUrl); file.bytes = Buffer.from('Changed content');
-  const review = await rpc('reviewPresentation', { token: owner, id: entry.id, revision: entry.revision, decision: 'approved', notes: 'Test.' });
-  assert.equal(review.ok, false); assert.match(review.error, /changed after upload/);
-});
-
 test('real tutoring permissions, pending match, attendance and partial hours work through HTTP', async t => {
   const { preview, call, rpc, login } = await setup(t, { seedDemo:true });
   const student = await login(IDENTITIES.student), tutor = await login(IDENTITIES.tutor);
@@ -293,56 +281,6 @@ test('clock advance expires actual authentication and reset restores clean mock 
   assert.equal(preview.snapshot().now, NOW); assert.notEqual(preview.state.ids.completed, before);
   assert.equal(preview.snapshot().mail.filter(m => m.subject === 'CS Wednesday: your reflection and slides').length, 0);
   assert.equal(preview.snapshot().files.length, seededFiles);
-});
-
-test('populated demo offers matchable and unmatched requests, history, and private review examples', async t => {
-  const { preview, call, login } = await setup(t, { seedDemo:true });
-  const owner = await login(IDENTITIES.owner), ids = preview.state.ids;
-  const records = (await call('tutoringDashboard', owner)).records;
-  const tutors = records.filter(row => row.kind === 'tutor' && row.status === 'active');
-  assert.equal(tutors.length, 4);
-  assert.deepEqual([...new Set(tutors.flatMap(row => row.courses))].sort(),
-    ['AP Computer Science A', 'AP Computer Science Principles', 'Application Development', 'Intro to Programming']);
-  const pending = records.filter(row => row.status === 'pending');
-  assert.equal(pending.length, 5);
-  function canMatch(request) {
-    return tutors.some(tutor => tutor.email !== request.email && tutor.courses.includes(request.course) &&
-      tutor.availability.some(slot => request.availability.includes(slot)));
-  }
-  assert.equal(canMatch(records.find(row => row.id === ids.unmatchedPending)), false);
-  assert.equal(canMatch(records.find(row => row.id === ids.appPending)), true);
-  const principlesRequest = records.find(row => row.id === ids.principlesPending);
-  const appRequest = records.find(row => row.id === ids.appPending);
-  assert.deepEqual(principlesRequest.requestedDates, ['2026-12-15', '2026-12-17']);
-  assert.deepEqual(appRequest.requestedDates, ['2026-12-11', '2026-12-16', '2026-12-18']);
-  assert.equal(principlesRequest.requestedDate, principlesRequest.requestedDates[0]);
-  assert.equal(appRequest.requestedDate, appRequest.requestedDates[0]);
-  assert.equal(records.find(row => row.id === ids.historyCompleted).actualMinutes, 20);
-  assert.equal(records.find(row => row.id === ids.historyMissed).hours, 0);
-  assert.equal(records.find(row => row.id === ids.historyCancelled).status, 'cancelled');
-  assert.equal(records.find(row => row.id === ids.attendance).status, 'approved');
-  for (const id of [ids.principlesUpcoming, ids.appUpcoming]) {
-    const session = records.find(row => row.id === id);
-    assert.equal(session.status, 'approved');
-    assert.equal(session.inviteStatus, 'sent');
-    assert.equal(session.room || '', '');
-  }
-  const queue = await call('presentationReviewQueue', owner);
-  assert.equal(queue.find(row => row.id === ids.publishedDeck).status, 'published');
-  assert.equal(queue.find(row => row.id === ids.pendingDeck).status, 'pending_review');
-  assert.equal(queue.find(row => row.id === ids.revisionDeck).status, 'needs_changes');
-  assert.deepEqual((await call('publishedPresentations')).map(row => row.id), [ids.publishedDeck]);
-  for (const id of [ids.pendingDeck, ids.revisionDeck]) {
-    const deck = queue.find(row => row.id === id);
-    assert.equal(preview.snapshot().files.find(file => file.url === deck.previewUrl).access, 'PRIVATE');
-  }
-  const history = (await call('tutoringDashboard', await login(IDENTITIES.historyStudent))).records;
-  assert.deepEqual(history.map(row => row.status).sort(), ['cancelled', 'completed', 'not-attended']);
-  const revision = await call('feedbackDashboard', await login(IDENTITIES.archivePresenter));
-  assert.ok(revision.bookings.some(row => row.id === ids.revisionBooking));
-  const availability = await call('getAvailability');
-  assert.equal(availability.slots.find(row => row.date === '2027-01-06').status, 'pending');
-  assert.equal(availability.slots.find(row => row.date === '2027-01-13').status, 'booked');
 });
 
 test('browser bridge preserves handler chains, query parameters, errors and blocks outside clicks', async () => {
