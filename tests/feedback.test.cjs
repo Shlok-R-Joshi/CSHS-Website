@@ -73,15 +73,15 @@ test('each presenter sees only their own reflection and the group slide status',
 test('unrelated students and managers cannot read reflections or publish', () => {
   const h = setup(), entry = deck(h);
   for (const token of [h.a, h.b, h.outsider, h.manager]) {
-    assert.throws(() => h.c.presentationReviewQueue(token), /Only Shlok/);
-    assert.throws(() => h.c.presenterFeedbackForOwner(token, h.booking.id), /Only Shlok/);
-    assert.throws(() => h.c.feedbackDeliveryStatus(token), /Only Shlok/);
-    assert.throws(() => h.c.reviewPresentation({ token, id: entry.id, revision: entry.revision, decision: 'approved', notes: 'Looks fine' }), /Only Shlok/);
-    assert.throws(() => h.c.publishPresentation(token, entry.id, entry.revision), /Only Shlok/);
-    assert.throws(() => h.c.unpublishPresentation(token, entry.id), /Only Shlok/);
+    assert.throws(() => h.c.presentationReviewQueue(token), /You do not have permission/);
+    assert.throws(() => h.c.presenterFeedbackForOwner(token, h.booking.id), /You do not have permission/);
+    assert.throws(() => h.c.feedbackDeliveryStatus(token), /You do not have permission/);
+    assert.throws(() => h.c.reviewPresentation({ token, id: entry.id, revision: entry.revision, decision: 'approved', notes: 'Looks fine' }), /You do not have permission/);
+    assert.throws(() => h.c.publishPresentation(token, entry.id, entry.revision), /You do not have permission/);
+    assert.throws(() => h.c.unpublishPresentation(token, entry.id), /You do not have permission/);
   }
   assert.throws(() => h.c.submitPresentationFeedback(h.answer(h.outsider)), /not available/);
-  assert.throws(() => h.c.ownerUploadPresentation({ token: h.manager, bookingId: h.booking.id, requestId: crypto.randomUUID(), file: upload() }), /Only Shlok/);
+  assert.throws(() => h.c.ownerUploadPresentation({ token: h.manager, bookingId: h.booking.id, requestId: crypto.randomUUID(), file: upload() }), /You do not have permission/);
 });
 
 test('future, cancelled, and closed presentations cannot collect feedback', () => {
@@ -321,24 +321,30 @@ test('setup, page reads, and both legacy and shared triggers never send presente
 
 test('sending requires an enabled backend and a currently verified owner', () => {
   const h = setup(), owner = h.owner(); h.mail.length = 0;
-  assert.throws(() => h.c.sendPresentationFeedback(owner, h.booking.id), /not enabled/);
+  assert.throws(() => h.c.organizerBookings(owner, h.booking.id), /not enabled/);
   h.c.enablePresentationFeedback();
   for (const token of [h.a, h.b, h.outsider, h.manager, 'invalid'])
-    assert.throws(() => h.c.sendPresentationFeedback(token, h.booking.id), /Only Shlok|Verification expired|Verify your school email/);
+    assert.throws(() => h.c.organizerBookings(token, h.booking.id), /You do not have permission|Verification expired|Verify your school email/);
   h.setTime('2026-09-30T17:31:00Z');
-  assert.throws(() => h.c.sendPresentationFeedback(owner, h.booking.id), /Verification expired/);
+  assert.throws(() => h.c.organizerBookings(owner, h.booking.id), /Verification expired/);
   assert.equal(h.mail.length, 0);
 });
 
 test('one owner action sends once to every stored presenter and returns clear delivery counts', () => {
   const h = setup(); h.c.enablePresentationFeedback(); h.owner(); h.mail.length = 0;
-  const first = h.c.sendPresentationFeedback(h.owner(), h.booking.id);
+  h.c.ScriptApp.getService = () => ({ getUrl: () => null });
+  assert.equal(h.c.organizerBookings(h.owner(), null).ready, true);
+  assert.equal(h.mail.length, 0, 'the live connection check cannot send');
+  assert.equal(h.c.organizerBookings(h.owner())[0].feedback.ready, 2);
+  assert.equal(h.c.organizerBookings(h.manager)[0].feedback, null);
+  const first = h.c.organizerBookings(h.owner(), h.booking.id);
   assert.deepEqual(JSON.parse(JSON.stringify(first)), { sent: 2, alreadySent: 0, submitted: 0, uncertain: 0, pending: 0 });
   assert.deepEqual(h.mail.map(args => args[0].to).sort(), [A, B]);
-  assert.match(h.mail[0][0].body, /csw-feedback\.html\?booking=mock-approved-presentation/);
+  assert.match(h.mail[0][0].body, /https:\/\/script\.google\.com\/a\/macros\/henricostudents\.org\/s\/[\w-]+\/exec\?view=feedback&booking=mock-approved-presentation/);
+  assert.equal(h.c.organizerBookings(h.owner())[0].feedback.ready, 0);
   assert.match(h.mail[0][0].body, /2026-09-30/);
   assert.doesNotMatch(h.mail[0][0].body, /today/);
-  const again = h.c.sendPresentationFeedback(h.owner(), h.booking.id);
+  const again = h.c.organizerBookings(h.owner(), h.booking.id);
   assert.equal(again.sent, 0); assert.equal(again.alreadySent, 2); assert.equal(h.mail.length, 2);
   const rows = h.c.feedbackDeliveryStatus(h.owner());
   assert.equal(rows.every(row => row.status === 'sent' && row.topic === h.booking.topic && row.date === h.booking.date), true);
@@ -354,7 +360,7 @@ test('missing, pending, cancelled, closed, conflicting, and unfinished sessions 
     if (mode === 'conflict') h.events.push({ start: new Date('2026-09-30T15:30:00Z'), end: new Date('2026-09-30T16:15:00Z'), getDescription: () => 'Unrelated event' });
     if (mode === 'future') h.setTime('2026-09-30T16:04:59Z');
     h.owner(); h.mail.length = 0;
-    assert.throws(() => h.c.sendPresentationFeedback(h.owner(), h.booking.id), /not available|after your presentation|closed|conflicts/, mode);
+    assert.throws(() => h.c.organizerBookings(h.owner(), h.booking.id), /not available|after your presentation|closed|conflicts/, mode);
     assert.equal(h.mail.length, 0, mode);
     assert.equal(h.c.feedbackDeliveryStatus(h.owner()).length, 0, mode);
   }
@@ -365,9 +371,9 @@ test('owner can send after the session ends without waiting for 1 PM, including 
     ['2026-12-09', '2026-12-09T17:04:59Z', '2026-12-09T17:05:00Z']]) {
     const h = setup(); h.props.delete('booking:' + h.booking.date); h.c.save_({ ...h.booking, date });
     h.setTime(beforeEnd); h.c.enablePresentationFeedback(); h.mail.length = 0;
-    assert.throws(() => h.c.sendPresentationFeedback(h.owner(), h.booking.id), /after your presentation/);
+    assert.throws(() => h.c.organizerBookings(h.owner(), h.booking.id), /after your presentation/);
     h.setTime(atEnd);
-    assert.equal(h.c.sendPresentationFeedback(h.owner(), h.booking.id).sent, 2);
+    assert.equal(h.c.organizerBookings(h.owner(), h.booking.id).sent, 2);
   }
 });
 
@@ -376,13 +382,13 @@ test('manual catch-up can send older sessions and late approvals without an acti
   h.setTime('2026-10-07T17:00:00Z'); h.c.enablePresentationFeedback(); h.owner(); h.mail.length = 0;
   assert.equal(h.props.get('FEEDBACK_START_DATE'), '2026-10-07');
   assert.equal(h.c.feedbackDeliveryStatus(h.owner()).filter(row => row.status === 'ready').length, 2);
-  assert.equal(h.c.sendPresentationFeedback(h.owner(), h.booking.id).sent, 2);
+  assert.equal(h.c.organizerBookings(h.owner(), h.booking.id).sent, 2);
   assert.match(h.mail[0][0].body, /2026-09-30/);
 });
 
 test('repeated setup and activation preserve existing delivery history and never send by themselves', () => {
   const h = setup(); h.c.enablePresentationFeedback();
-  h.c.sendPresentationFeedback(h.owner(), h.booking.id);
+  h.c.organizerBookings(h.owner(), h.booking.id);
   h.setTime('2026-10-01T17:00:00Z'); h.owner(); h.mail.length = 0;
   assert.match(h.c.setupPresentationFeedback(), /Manual presenter emails are enabled/);
   assert.match(h.c.enablePresentationFeedback(), /click Send post-Wednesday form/);
@@ -409,12 +415,12 @@ test('catch-up reflection links work for older single-contact bookings without b
 test('partial quota leaves unsent presenters ready for a later manual click', () => {
   const h = setup(); h.c.enablePresentationFeedback(); const owner = h.owner(); h.mail.length = 0;
   h.c.MailApp.getRemainingDailyQuota = () => 0;
-  assert.equal(h.c.sendPresentationFeedback(owner, h.booking.id).pending, 2); assert.equal(h.mail.length, 0);
+  assert.equal(h.c.organizerBookings(owner, h.booking.id).pending, 2); assert.equal(h.mail.length, 0);
   assert.equal(h.c.feedbackDeliveryStatus(owner).filter(row => row.status === 'ready').length, 2);
   h.c.MailApp.getRemainingDailyQuota = () => 1;
-  const partial = h.c.sendPresentationFeedback(owner, h.booking.id);
+  const partial = h.c.organizerBookings(owner, h.booking.id);
   assert.equal(partial.sent, 1); assert.equal(partial.pending, 1); assert.equal(h.mail.length, 1);
-  const retry = h.c.sendPresentationFeedback(owner, h.booking.id);
+  const retry = h.c.organizerBookings(owner, h.booking.id);
   assert.equal(retry.sent, 1); assert.equal(retry.alreadySent, 1); assert.equal(retry.pending, 0);
   assert.deepEqual(h.mail.map(args => args[0].to).sort(), [A, B]);
 });
@@ -431,9 +437,9 @@ test('ambiguous send and sent-receipt failures retain markers and never send dup
         return set(key, value);
       };
     }
-    const first = h.c.sendPresentationFeedback(owner, h.booking.id);
+    const first = h.c.organizerBookings(owner, h.booking.id);
     assert.equal(first.uncertain, 2, mode); assert.equal(first.sent, 0, mode); assert.equal(h.mail.length, 2, mode);
-    assert.equal(h.c.sendPresentationFeedback(owner, h.booking.id).uncertain, 2, mode);
+    assert.equal(h.c.organizerBookings(owner, h.booking.id).uncertain, 2, mode);
     assert.equal(h.mail.length, 2, mode);
     assert.equal(h.c.feedbackDeliveryStatus(owner).every(row => row.status === (mode === 'all-receipts' ? 'sending' : 'unknown')), true, mode);
   }
@@ -443,15 +449,15 @@ test('a failed initial delivery marker prevents sending and leaves a later click
   const h = setup(); h.c.enablePresentationFeedback(); const owner = h.owner(); h.mail.length = 0;
   const set = h.props.set.bind(h.props);
   h.props.set = (key, value) => { if (key.startsWith('feedback-mail:')) throw Error('Storage offline'); return set(key, value); };
-  assert.throws(() => h.c.sendPresentationFeedback(owner, h.booking.id), /Storage offline/);
+  assert.throws(() => h.c.organizerBookings(owner, h.booking.id), /Storage offline/);
   assert.equal(h.mail.length, 0);
   h.props.set = set;
-  assert.equal(h.c.sendPresentationFeedback(owner, h.booking.id).sent, 2);
+  assert.equal(h.c.organizerBookings(owner, h.booking.id).sent, 2);
 });
 
 test('a presenter who already submitted receives no survey reminder', () => {
   const h = setup(); h.c.submitPresentationFeedback(h.answer()); h.c.enablePresentationFeedback(); h.owner(); h.mail.length = 0;
-  const result = h.c.sendPresentationFeedback(h.owner(), h.booking.id);
+  const result = h.c.organizerBookings(h.owner(), h.booking.id);
   assert.equal(result.submitted, 1); assert.equal(result.sent, 1);
   assert.deepEqual(h.mail.map(args => args[0].to), [B]);
   assert.equal(h.c.feedbackDeliveryStatus(h.owner()).find(row => row.email === A).status, 'submitted');

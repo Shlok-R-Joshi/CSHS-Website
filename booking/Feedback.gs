@@ -29,7 +29,7 @@ function feedbackKey_(bookingId, email) {
 }
 function feedbackOwner_(token) {
   if (identity_(token) !== organizerEmail_())
-    throw new Error('Only Shlok, the owner, can manage presenter emails and presentations.');
+    throw new Error('You do not have permission to manage presenter emails and presentations.');
 }
 function feedbackBooking_(id, email, ownerUpload) {
   var r = bookingById_(id), c = config_();
@@ -182,7 +182,7 @@ function feedbackDeck_(booking, email, key, upload) {
     file = folder.createFile(Utilities.newBlob(upload.bytes, upload.mimeType, stableName));
   }
   if (file.getEditors().length || file.getViewers().length || !file.getOwner() || file.getOwner().getEmail() !== organizerEmail_())
-    throw new Error('The uploaded file has unexpected sharing. Ask the owner to check it.');
+    throw new Error('The uploaded file has unexpected sharing. Email ' + organizerEmail_() + '.');
   file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.VIEW);
   var entry = {
     id: id, bookingId: booking.id, date: booking.date, topic: booking.topic,
@@ -319,6 +319,18 @@ function presenterFeedbackForOwner(token, bookingId) {
   feedbackOwner_(token);
   return feedbackRecords_('feedback:').filter(function (answer) { return answer.bookingId === bookingId; });
 }
+function bookingFeedbackStatus_(booking, config, properties) {
+  if (booking.status !== 'booked' || at_(booking.date, config.end).getTime() > Date.now() ||
+      closure_(booking.date, config) || JSON.parse(properties['booking:' + booking.date] || 'null')?.id !== booking.id)
+    return null;
+  var result = { ready: 0, sent: 0, submitted: 0, uncertain: 0 };
+  presenterEmails_(booking).forEach(function (email) {
+    var mail = JSON.parse(properties['feedback-mail:' + digest_(booking.id + ':' + email)] || 'null');
+    result[properties[feedbackKey_(booking.id, email)] ? 'submitted' :
+      !mail ? 'ready' : mail.status === 'sent' ? 'sent' : 'uncertain']++;
+  });
+  return result;
+}
 function feedbackDeliveryStatus(token) {
   feedbackOwner_(token);
   var rows = [], c = config_();
@@ -351,7 +363,7 @@ function feedbackReviewEntry_(id, revision) {
   var file = DriveApp.getFileById(entry.fileId);
   if (file.isTrashed()) throw new Error('The presentation file is in Drive Trash. Restore it before reviewing.');
   if (file.getEditors().length || file.getViewers().length || !file.getOwner() || file.getOwner().getEmail() !== organizerEmail_())
-    throw new Error('The file has unexpected sharing. Ask the owner to check it before publishing.');
+    throw new Error('The file has unexpected sharing. Check its settings before publishing.');
   if (feedbackHash_(file.getBlob().getBytes()) !== entry.sha256)
     throw new Error('The file changed after upload. Upload the new version and review it again.');
   var booking = bookingById_(entry.bookingId);
@@ -443,7 +455,7 @@ function setupPresentationFeedback() {
     feedbackFolder_();
     return 'Private slide storage is configured. Manual presenter emails are ' +
       (props.getProperty('FEEDBACK_ENABLED') === 'true' ? 'enabled.' : 'not enabled.') +
-      ' Forms are sent only when the owner clicks Send post-Wednesday form on the website.';
+      ' Forms are sent only after clicking Send post-Wednesday form on the website.';
   });
 }
 function enablePresentationFeedback() {
@@ -457,17 +469,27 @@ function enablePresentationFeedback() {
     return 'Manual presenter emails are enabled. Choose a completed session on the website and click Send post-Wednesday form.';
   });
 }
-function sendPresentationFeedback(token, bookingId) {
+function sendPresentationFeedback_(token, bookingId) {
   return locked_(function () {
     feedbackOwner_(token);
     var props = feedbackProperties_(), c = config_();
     if (props.getProperty('FEEDBACK_ENABLED') !== 'true')
       throw new Error('Presenter emails are not enabled yet. Finish the website setup first.');
+    var deployment = ScriptApp.getService().getUrl() || '';
+    var deployed = /^https:\/\/script\.google\.com\/(?:a\/macros\/henricostudents\.org\/s|macros\/s)\/[\w-]+\/exec$/.test(deployment);
+    if (!deployed && !/^http:\/\/127\.0\.0\.1:\d+\/mock-app$/.test(deployment))
+      // Apps Script can omit or return a development URL from an HTML service callback.
+      deployment = 'https://script.google.com/a/macros/henricostudents.org/s/AKfycbwYgVT2pCErlo0RmtQFG-ZAAOkMT2StPRUWQQPBRdzZ71bXyG7IqYL7NGSJl91qoogOgw/exec';
+    var quota = MailApp.getRemainingDailyQuota();
+    if (bookingId === null) return { ready: true };
     var r = feedbackBooking_(bookingId, organizerEmail_(), true);
     if (events_(r.date, c, calendar_(c)).some(function (event) { return !owned_(event, r.date); }))
       throw new Error('This session conflicts with another calendar event. Check the schedule before sending.');
+    // Switch after the integrated website form is verified in production.
+    var formUrl = (props.getProperty('FEEDBACK_LINK_ON_SITE') === 'true'
+      ? c.siteUrl.replace(/\/html\/[^/]*$/, '/html/csw-feedback.html') + '?booking='
+      : deployment + '?view=feedback&booking=') + encodeURIComponent(r.id);
     var result = { sent: 0, alreadySent: 0, submitted: 0, uncertain: 0, pending: 0 };
-    var quota = MailApp.getRemainingDailyQuota();
     presenters_(r).forEach(function (presenter) {
       if (feedbackRead_(feedbackKey_(r.id, presenter.email))) { result.submitted++; return; }
       var key = 'feedback-mail:' + digest_(r.id + ':' + presenter.email);
@@ -483,9 +505,9 @@ function sendPresentationFeedback(token, bookingId) {
           subject: 'CS Wednesday: your reflection and slides',
           body: 'Hi ' + presenter.name + ',\n\nThank you for presenting "' + r.topic + '" at CS Wednesday on ' + r.date + '! ' +
             'Please fill out the short reflection and upload your PDF or PowerPoint slides.\n\n' +
-            c.siteUrl.replace(/\/html\/[^/]*$/, '/html/csw-feedback.html') + '?booking=' + encodeURIComponent(r.id) +
+            formUrl +
             '\n\nUse your school email to open your presentation. If someone in your group has already uploaded the slides, ' +
-            'you only need to complete your own reflection.\n\nThank you,\nShlok Joshi'
+            'you only need to complete your own reflection.\n\nThank you,\nCSHS'
         });
         feedbackStore_(key, { status: 'sent', at: at, bookingId: r.id, email: presenter.email });
         result.sent++;
@@ -502,5 +524,5 @@ function sendPresentationFeedback(token, bookingId) {
 }
 function runPresentationFeedback_() {
   // Retained for older installed triggers. Only the verified owner's website action may send these emails.
-  return 'Presenter emails require the owner to click Send post-Wednesday form on the website.';
+  return 'To email presenters, click Send post-Wednesday form on the website.';
 }

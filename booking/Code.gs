@@ -149,9 +149,9 @@ function dashboardAccess(token) {
 function setDashboardAccess(token, email, role) {
   return locked_(function () {
     if (identity_(token) !== organizerEmail_())
-      throw new Error('Only the dashboard owner can manage access.');
+      throw new Error('You do not have permission to manage access.');
     email = email_(email);
-    if (email === organizerEmail_()) throw new Error('Owner access cannot be changed or removed.');
+    if (email === organizerEmail_()) throw new Error('This account’s access cannot be changed or removed.');
     if (['viewer', 'manager', 'revoked'].indexOf(role) < 0)
       throw new Error('Choose Viewer or Manager.');
     var p = PropertiesService.getScriptProperties(),
@@ -173,7 +173,7 @@ function organizerIdentity_(token) {
 }
 function calendarOwner_(token) {
   if (identity_(token) !== organizerEmail_())
-    throw new Error('Only the dashboard owner can change calendar settings.');
+    throw new Error('You do not have permission for this action.');
 }
 function calendarSettings(token) {
   calendarOwner_(token);
@@ -602,7 +602,7 @@ function bookSlot(input) {
 function organizerApproveBooking(token, id) {
   return locked_(function () {
     if (identity_(token) !== organizerEmail_())
-      throw new Error('Only the dashboard owner can approve requests.');
+      throw new Error('You do not have permission to approve requests.');
     var c = config_(),
       r = bookingById_(id),
       calendar = calendar_(c);
@@ -759,11 +759,16 @@ function cancelBookingAs_(token, id, organizer) {
     return { cancelled: true, synced: syncOneSafe_(r.date, c), invited: inviteSafe_(r, c) };
   });
 }
-function organizerBookings(token) {
-  dashboardIdentity_(token, false);
+function organizerBookings(token, sendFormFor) {
+  // One argument reads bookings. An explicit second argument requests the owner-only form action.
+  // Passing null checks the send connection without sending or writing anything.
+  if (sendFormFor !== undefined) return sendPresentationFeedback_(token, sendFormFor);
+  var email = dashboardIdentity_(token, false);
   var p = PropertiesService.getScriptProperties(),
     all = p.getProperties(),
     byId = {};
+  var feedbackConfig = email === organizerEmail_() && all.FEEDBACK_ENABLED === 'true' &&
+    typeof bookingFeedbackStatus_ === 'function' ? config_() : null;
   Object.keys(all)
     .filter(function (k) {
       return k.indexOf('booking-id:') === 0;
@@ -794,6 +799,7 @@ function organizerBookings(token) {
         activity: r.activity || '',
         details: r.details,
         status: r.status,
+        feedback: feedbackConfig && bookingFeedbackStatus_(r, feedbackConfig, all),
         syncPending: !!r.syncPending,
         submission:
           JSON.parse(all['submission:' + id] || 'null')?.status || 'Not recorded (older signup)',

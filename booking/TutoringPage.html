@@ -241,17 +241,12 @@
   </head>
   <body>
     <main>
-      <h1>CS Tutoring</h1>
+      <h1 id="tutoring-title">CS Tutoring</h1>
       <p class="muted" id="tutoring-intro">
         Get help from a student who has taken your course, or volunteer as a
         tutor.
       </p>
-      <ol class="muted" id="tutoring-steps" aria-label="How tutoring works">
-        <li>Verify your school email and choose Get help or Become a tutor.</li>
-        <li>Tell us your course and availability. Shlok matches students and tutors.</li>
-        <li>Wait for an approval email, then contact your partner to agree where to meet.</li>
-      </ol>
-      <div id="message" role="status" aria-live="polite"></div>
+      <div id="message" role="status" aria-live="polite" tabindex="-1"></div>
       <section id="verification">
         <h2>Verify your school email</h2>
         <form id="send-code">
@@ -297,10 +292,6 @@
         </div>
         <section id="help" class="page">
           <h2>Request tutoring</h2>
-          <p class="muted">
-            Request one session below. Your preferred dates are options, not reservations;
-            we’ll email both people after a tutor is matched and the session is approved.
-          </p>
           <form id="help-form">
             <label
               >First and last name<input
@@ -312,7 +303,7 @@
             <label
               >Course<select name="course" class="course" required></select
             ></label>
-            <p class="muted">Need a course not listed? <a href="mailto:hcps-joshisr1@henricostudents.org">Email Shlok</a> before requesting a session.</p>
+            <p class="muted">Course missing? <a href="mailto:hcps-joshisr1@henricostudents.org">hcps-joshisr1@henricostudents.org</a></p>
             <label
               >What do you need help with?<textarea
                 name="details"
@@ -334,7 +325,7 @@
             </fieldset>
             <p class="muted">
               Your request stays private. Changes or cancellation:
-              <a href="mailto:hcps-joshisr1@henricostudents.org">email Shlok</a
+              <a href="mailto:hcps-joshisr1@henricostudents.org">hcps-joshisr1@henricostudents.org</a
               >.
             </p>
             <button>Submit request</button>
@@ -645,7 +636,6 @@
           }
           function show(page) {
             $("tutoring-intro").hidden = page === "organizer";
-            $("tutoring-steps").hidden = page === "organizer";
             document
               .querySelectorAll(".page")
               .forEach((p) => (p.hidden = p.id !== page));
@@ -671,6 +661,7 @@
           async function refreshAfterSubmission(text) {
             show("mine");
             message(text);
+            $("message").focus?.();
             try {
               await refresh();
             } catch (e) {
@@ -756,7 +747,7 @@
             if (![r.email, r.tutorEmail].includes(model.email)) return;
             if (feedback.mine) {
               feedbackResponse(panel, feedback.mine, "Your saved response");
-              panel.append(element("p", "Contact Shlok if your response needs correcting.", "muted"));
+              panel.append(element("p", "For corrections, email hcps-joshisr1@henricostudents.org.", "muted"));
               parent.append(panel); return;
             }
             const form = element("form"), duration = sessionMinutes(r);
@@ -857,7 +848,7 @@
             if (!admin && r.status === "active")
               box.append(element("p", "Your registration is available to the organizer. We’ll email you when you are matched to a session.", "muted"));
             if (r.status === "approved" && r.inviteStatus !== "sent")
-              box.append(element("p", admin ? "Invitation needs attention — see Details." : "Approval is saved, but the invitation is not confirmed yet. Check with Shlok before attending.", "muted"));
+              box.append(element("p", admin ? "Invitation needs attention — see Details." : "Invitation unconfirmed. Email hcps-joshisr1@henricostudents.org before attending.", "muted"));
             if (r.status === "not-attended")
               box.append(element("p", "No tutoring time was recorded for this session."));
             if (r.hours)
@@ -885,7 +876,7 @@
                   "\nDate(s): " + (r.date || preferredDates(r).join(", ") || "Tutor registration") +
                   "\n\nRequested changes: "
                 );
-              info.append(changes, element("p", "Email Shlok to request changes. Your signup stays unchanged until they are processed.", "muted"));
+              info.append(changes, element("p", "For changes, email hcps-joshisr1@henricostudents.org.", "muted"));
             }
             const attendance = admin && model.role !== "viewer" && r.status === "approved" && sessionEnded(r)
               ? detail(box, "Review & record attendance") : null;
@@ -1174,7 +1165,7 @@
               e.target.reset();
               resetPreferredDates();
               await refreshAfterSubmission(
-                "Request submitted. Wait for an approval email before attending.",
+                "Session requested. You’ll receive an email if you’re matched with a tutor.",
               );
             });
           };
@@ -1246,6 +1237,7 @@
           }
           function resize(params) {
             if (!/^[a-zA-Z0-9-]{36}$/.test(params.embedId || "")) return;
+            $("tutoring-title").hidden = true;
             const send = () =>
               window.top.postMessage(
                 {

@@ -922,6 +922,7 @@
           organizer = false,
           editingAsOrganizer = false;
         let rowButtons = [];
+        let formSendReady = false;
         let organizerRows = [],
           signupFilter = 'all';
         let dashboardRole = '',
@@ -1018,10 +1019,12 @@
               fn(result);
             };
             try {
-              google.script.run
+              const runner = google.script.run
                 .withSuccessHandler(done(resolve))
-                .withFailureHandler(done(reject))
-                [name](...args);
+                .withFailureHandler(done(reject));
+              if (typeof runner[name] !== 'function')
+                throw new Error('This page could not connect to the current signup. Reopen it from the CSHS website.');
+              runner[name](...args);
             } catch (error) {
               clearTimeout(timer);
               reject(error);
@@ -1417,6 +1420,32 @@
           }
           const actions = document.createElement('div');
           actions.className = 'actions';
+          if (dashboardRole === 'owner' && r.feedback) {
+            const send = element('button', 'Send post-Wednesday form', 'primary');
+            send.type = 'button';
+            function showFormStatus() {
+              const f = r.feedback;
+              send.hidden = !f.ready || !formSendReady;
+              const parts = [];
+              if (f.sent) parts.push(f.sent + ' emailed');
+              if (f.submitted) parts.push(f.submitted + ' submitted');
+              if (f.ready) parts.push(f.ready + ' waiting for the form');
+              if (f.uncertain) parts.push(f.uncertain + ' unconfirmed—check Sent before following up');
+              status.textContent = parts.length ? 'Reflection: ' + parts.join(' · ') : '';
+            }
+            showFormStatus();
+            send.addEventListener('click', () => action(async () => {
+              const activeToken = token;
+              const result = await rpc('organizerBookings', activeToken, r.id);
+              if (token !== activeToken) return;
+              r.feedback = { ready: result.pending, sent: result.sent + result.alreadySent,
+                submitted: result.submitted, uncertain: result.uncertain };
+              showFormStatus();
+              if (result.pending) status.textContent += '. Email quota reached. Try again later.';
+            }, status));
+            rowButtons.push(send);
+            actions.append(send);
+          }
           if (r.status === 'pending' && dashboardRole === 'owner') {
             const approve = document.createElement('button');
             approve.type = 'button';
@@ -1555,6 +1584,17 @@
           if (dashboardRole === 'owner') renderAccess(access.members);
           const rows = await rpc('organizerBookings', activeToken);
           if (token !== activeToken) return;
+          formSendReady = false;
+          if (dashboardRole === 'owner' && rows.some(r => r.feedback?.ready)) {
+            try {
+              const ready = await rpc('organizerBookings', activeToken, null);
+              if (token !== activeToken) return;
+              formSendReady = ready?.ready === true;
+            } catch (e) {
+              if (token !== activeToken) return;
+              $('organizer-status').textContent = 'Form sending is unavailable. ' + e.message;
+            }
+          }
           $('organizer-section').hidden = false;
           organizerRows = rows;
           renderOrganizer();
@@ -1679,7 +1719,7 @@
           }
           if (!members.length)
             $('access-members').textContent =
-              'No additional officers have access. You are the owner.';
+              'No additional officers have access.';
         }
         function showCalendarDate() {
           const date = calendarConfig?.dates.find((item) => item.date === $('calendar-date').value);

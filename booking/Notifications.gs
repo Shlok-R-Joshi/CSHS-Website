@@ -62,7 +62,7 @@ function deliverSubmissionReceipts_(c) {
             '\n\nIf approved, you will receive a separate approval email and calendar invitation.' +
             '\nChanges or cancellation: email ' +
             organizerEmail_() +
-            '.\n\nBest regards,\nShlok Joshi'
+            '.\n\nBest regards,\nCSHS'
         });
         job.status = 'sent';
         job.sentAt = new Date().toISOString();
@@ -166,7 +166,7 @@ function deliverConfirmations_(c, attemptedInvites) {
                 event.htmlLink +
                 '\n\nNeed a change or cannot attend? Reply to this email or email ' +
                 organizerEmail_() +
-                ' ASAP.\n\nBest regards,\nShlok Joshi'
+                ' ASAP.\n\nBest regards,\nCSHS'
             });
             job.recipients[person.email] = 'sent';
           } catch (error) {
@@ -433,7 +433,7 @@ function sendReminder_(r, hours, c) {
           r.topic +
           '\n\nPlease have your presentation and equipment ready.\nChanges or cancellation: email ' +
           organizerEmail_() +
-          '.\n\nBest regards,\nShlok Joshi'
+          '.\n\nBest regards,\nCSHS'
       });
       job.recipients[person.email] = 'sent';
     } catch (e) {

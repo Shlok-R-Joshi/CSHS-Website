@@ -132,7 +132,7 @@ function app(options = {}) {
 }
 
 for (const [form, successText] of [
-  ["help-form", /Request submitted/],
+  ["help-form", /Session requested/],
   ["tutor-form", /Tutor registration received/],
 ]) {
   test(`${form}: successful submission stays acknowledged when dashboard refresh fails`, async () => {
@@ -175,7 +175,7 @@ test("expired verification after saving preserves acknowledgement while hiding p
   h.replies.tutoringSubmit = [{ id: "saved", status: "pending" }];
   h.replies.tutoringDashboard = [new Error("Verification expired")];
   await h.submit("help-form");
-  assert.match(h.get("message").textContent, /Request submitted/);
+  assert.match(h.get("message").textContent, /Session requested/);
   assert.match(h.get("message").textContent, /Verify your school email again/);
   assert.equal(h.get("workspace").hidden, true);
   assert.equal(h.get("verification").hidden, false);
@@ -262,9 +262,7 @@ test("officers open directly in management without the student introduction", as
     assert.equal(h.get("organizer").hidden, !role);
     assert.equal(h.get("help").hidden, !!role);
     assert.equal(h.get("tutoring-intro").hidden, !!role);
-    assert.equal(h.get("tutoring-steps").hidden, !!role);
     h.get("signout").onclick();
-    assert.equal(h.get("tutoring-steps").hidden, false);
   }
 });
 
@@ -279,7 +277,7 @@ test("students see useful next steps while waiting for a match or invitation", a
   const text = h.get("my-list").querySelectorAll("*").map(e => e.textContent).join("\n");
   assert.match(text, /Waiting for a match/);
   assert.match(text, /No session is booked yet/);
-  assert.match(text, /invitation is not confirmed yet/);
+  assert.match(text, /Invitation unconfirmed/);
   assert(!h.all.some(e => e.textContent === "Approve & send invitations"));
   assert.equal(h.get("admin-tab").hidden, true);
 });

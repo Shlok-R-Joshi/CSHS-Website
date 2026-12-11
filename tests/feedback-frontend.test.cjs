@@ -211,7 +211,7 @@ test('confirmed corrected slides do not request another upload if the status ref
   p.handlers.feedbackDashboard = () => { throw Error('Connection lost'); };
   await p.$('replacement-form').event('submit');
   assert.equal(p.$('status').className, 'success');
-  assert.match(p.$('status').textContent, /Updated slides uploaded for owner review/);
+  assert.match(p.$('status').textContent, /Updated slides uploaded/);
   assert.doesNotMatch(p.$('status').textContent, /Retry/);
   assert.equal(p.$('replacement').files.length, 0);
   assert.equal(p.calls.filter(call => call.method === 'submitPresenterSlides').length, 1);

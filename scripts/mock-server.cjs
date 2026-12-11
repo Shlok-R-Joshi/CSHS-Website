@@ -19,7 +19,7 @@ const PUBLIC_METHODS = new Set([
   'organizerCancelBooking', 'organizerBookings', 'tutoringSubmit', 'tutoringDashboard',
   'tutoringApprove', 'tutoringClose', 'tutoringSubmitFeedback', 'feedbackDashboard', 'submitPresentationFeedback',
   'submitPresenterSlides', 'ownerUploadPresentation', 'presentationReviewQueue',
-  'presenterFeedbackForOwner', 'feedbackDeliveryStatus', 'sendPresentationFeedback', 'ownerPresentationBookings',
+  'presenterFeedbackForOwner', 'feedbackDeliveryStatus', 'ownerPresentationBookings',
   'reviewPresentation', 'publishPresentation', 'unpublishPresentation', 'publishedPresentations',
   'getSchoologyReminder',
 ]);

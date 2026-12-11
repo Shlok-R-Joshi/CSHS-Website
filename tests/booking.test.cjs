@@ -48,7 +48,7 @@ test('only verified owner can read or change calendar settings or run calendar u
   for (const role of ['', 'viewer', 'manager']) {
     if (role)
       h.props.set('dashboard-access:hcps-test@henricostudents.org', JSON.stringify({ role }));
-    assert.throws(() => h.c.calendarSettings(student), /Only the dashboard owner/);
+    assert.throws(() => h.c.calendarSettings(student), /You do not have permission/);
     assert.throws(
       () =>
         h.c.saveCalendarSettings(student, {
@@ -57,9 +57,9 @@ test('only verified owner can read or change calendar settings or run calendar u
           end: '12:25',
           room: 'SC2'
         }),
-      /Only the dashboard owner/
+      /You do not have permission/
     );
-    assert.throws(() => h.c.updateCalendarEvents(student), /Only the dashboard owner/);
+    assert.throws(() => h.c.updateCalendarEvents(student), /You do not have permission/);
   }
   assert.throws(() => h.c.calendarSettings('expired'), /Verification expired/);
   assert.equal(h.c.calendarSettings(h.owner()).room, 'Test room');
@@ -871,7 +871,7 @@ test('reservation detail confirmation goes once to verified student with school 
   ])
     assert(m.body.includes(value));
   assert(m.body.startsWith('Dear ' + input.name + ',\n\n'));
-  assert(m.body.endsWith('Best regards,\nShlok Joshi'));
+  assert(m.body.endsWith('Best regards,\nCSHS'));
   assert.doesNotMatch(m.body, /Sign in with the school email|Please respond to the invitation|Students cannot edit or cancel online|Declining the calendar invitation|with your date and presentation topic/);
   assert.match(m.body, /request is approved/);
   assert(!m.body.includes(t));
@@ -969,11 +969,11 @@ test('owner grants roles; managers cannot delegate; revocation and downgrade aff
     student = h.login('officer@henricostudents.org');
   assert.throws(
     () => h.c.setDashboardAccess(student, 'other@henricostudents.org', 'manager'),
-    /Only the dashboard owner/
+    /You do not have permission/
   );
   assert.throws(
     () => h.c.setDashboardAccess(owner, h.c.organizerEmail_(), 'revoked'),
-    /Owner access/
+    /access cannot be changed or removed/
   );
   assert.throws(
     () => h.c.setDashboardAccess(owner, 'outside@example.com', 'viewer'),
@@ -993,7 +993,7 @@ test('owner grants roles; managers cannot delegate; revocation and downgrade aff
   h.c.organizerEditBooking({ ...h.input(student), id: booking.id, topic: 'Manager edited' });
   assert.throws(
     () => h.c.setDashboardAccess(student, 'other@henricostudents.org', 'viewer'),
-    /Only the dashboard owner/
+    /You do not have permission/
   );
   h.c.setDashboardAccess(owner, 'officer@henricostudents.org', 'viewer');
   assert.throws(
@@ -1060,7 +1060,7 @@ test('only owner approves once; latest plan delivered and repeated approval neve
   for (const role of ['', 'viewer', 'manager']) {
     if (role)
       h.props.set('dashboard-access:hcps-test@henricostudents.org', JSON.stringify({ role }));
-    assert.throws(() => h.c.organizerApproveBooking(input.token, r.id), /Only the dashboard owner/);
+    assert.throws(() => h.c.organizerApproveBooking(input.token, r.id), /You do not have permission/);
   }
   assert.throws(() => h.c.organizerApproveBooking('expired', r.id), /expired/);
   const owner = h.owner();

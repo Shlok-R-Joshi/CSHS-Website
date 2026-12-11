@@ -218,7 +218,7 @@ test("students only read their own requests; owners and viewers can read the das
 test("verified identity overrides forged emails and users cannot approve or cancel", () => {
   const h = setup(),
     p = h.pair();
-  assert.throws(() => h.c.tutoringApprove({ ...p, token: h.student }), /owner/);
+  assert.throws(() => h.c.tutoringApprove({ ...p, token: h.student }), /You do not have permission/);
   assert.throws(
     () => h.c.tutoringClose(h.student, p.id, "cancel"),
     /permission/,
@@ -235,7 +235,7 @@ test("verified identity overrides forged emails and users cannot approve or canc
     "dashboard-access:student@henricostudents.org",
     JSON.stringify({ role: "manager" }),
   );
-  assert.throws(() => h.c.tutoringApprove({ ...p, token: h.student }), /owner/);
+  assert.throws(() => h.c.tutoringApprove({ ...p, token: h.student }), /You do not have permission/);
   const r = h.c.tutoringSubmit({
     ...h.request(),
     email: "spoof@henricostudents.org",

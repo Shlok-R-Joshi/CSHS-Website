@@ -29,13 +29,13 @@
 </head>
 <body>
 <main>
-  <h1>CS Wednesday presentations</h1>
+  <h1 id="archive-title">CS Wednesday presentations</h1>
   <p class="muted">Explore slides from past sessions right here. If a viewer asks you to sign in, use your school Google account and refresh. Slides remain school-only.</p>
   <p id="message" role="status" aria-live="polite"></p>
   <details id="owner-tools">
     <summary>Manage CS Wednesdays</summary>
     <section id="verification" class="panel">
-      <h2>Owner sign-in</h2>
+      <h2>Sign in</h2>
       <form id="send-code">
         <label for="email">School email</label>
         <input id="email" type="email" autocomplete="email" required />
@@ -51,16 +51,10 @@
       <div class="actions"><button id="refresh-queue" class="secondary">Refresh</button><button id="sign-out" class="secondary">Sign out</button></div>
       <label for="owner-task">Manage</label>
       <select id="owner-task">
-        <option value="forms">Send forms</option>
         <option value="review">Review slides</option>
         <option value="upload">Upload slides</option>
         <option value="published">Published slides</option>
       </select>
-      <section id="forms-panel" aria-labelledby="send-forms-heading">
-        <h2 id="send-forms-heading">Send post-Wednesday forms</h2>
-        <p class="muted">Choose a completed session. Forms are emailed only when you click Send.</p>
-        <div id="delivery"></div>
-      </section>
       <section id="review-panel" hidden>
         <h2>Review slides</h2>
         <div id="queue" aria-label="Submitted presentations"></div>
@@ -106,8 +100,7 @@
   function node(tag, text, className) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (className) e.className = className; return e; }
   function details(parent, title) { const section = node('details'); section.append(node('summary', title)); parent.append(section); return section; }
   function showTask() {
-    const task = $('owner-task').value || 'forms';
-    $('forms-panel').hidden = task !== 'forms';
+    const task = $('owner-task').value || 'review';
     $('review-panel').hidden = task !== 'review';
     $('owner-upload').hidden = task !== 'upload';
     $('public-archive').hidden = !$('moderation').hidden && $('owner-tools').open && task !== 'published';
@@ -117,7 +110,7 @@
   function call(method, ...args) {
     if (!live) return Promise.reject(new Error('Open this page through the CSHS website, or use the local mock preview.'));
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('The server took too long. Refresh owner tools before trying again.')), 45000);
+      const timer = setTimeout(() => reject(new Error('The server took too long. Refresh before trying again.')), 45000);
       google.script.run.withSuccessHandler(value => { clearTimeout(timer); resolve(value); }).withFailureHandler(error => { clearTimeout(timer); reject(error); })[method](...args);
     });
   }
@@ -130,11 +123,10 @@
     $('verify-code').hidden = true;
     $('queue').replaceChildren();
     $('booking').replaceChildren();
-    $('delivery').replaceChildren();
     $('email').value = '';
     $('code').value = '';
     $('owner-upload').reset();
-    $('owner-task').value = 'forms';
+    $('owner-task').value = 'review';
     showTask();
   }
   async function action(work) {
@@ -187,66 +179,18 @@
     }); resize();
   }
   function control(parent, text, handler, secondary) { const button = node('button',text,secondary ? 'secondary' : ''); button.type = 'button'; button.onclick = () => action(handler); parent.append(button); return button; }
-  async function sendForms(bookingId) {
-    const activeToken = token;
-    let result;
-    try { result = await call('sendPresentationFeedback', activeToken, bookingId); }
-    catch (error) {
-      if (token !== activeToken) return;
-      try { await queue(); } catch (_) {}
-      throw error;
-    }
-    if (token !== activeToken) return;
-    await queue();
-    if (token !== activeToken) return;
-    const parts = ['Sent ' + result.sent + ' form email' + (result.sent === 1 ? '.' : 's.')];
-    if (result.alreadySent) parts.push(result.alreadySent + ' already sent.');
-    if (result.submitted) parts.push(result.submitted + ' already submitted.');
-    if (result.uncertain) parts.push(result.uncertain + ' uncertain deliveries: check the sent inbox before taking further action.');
-    if (result.pending) parts.push(result.pending + ' not sent because the email quota was reached. Try again later for those presenters.');
-    message(parts.join(' '));
-  }
-  function deliveryPanel(dashboard, delivery) {
-    const completed = [], labels = { ready:'Not sent', submitted:'Reflection submitted', sent:'Email sent', sending:'Delivery uncertain', unknown:'Delivery uncertain' };
-    $('delivery').replaceChildren();
-    if (!dashboard.feedbackEnabled) $('delivery').append(node('p','Form emailing is not enabled yet. Complete the owner setup before sending.','notice'));
-    if (!dashboard.bookings.length) {
-      $('delivery').append(node('p','No completed presentations are available yet.'));
-      return;
-    }
-    dashboard.bookings.forEach(booking => {
-      const recipients = delivery.filter(job => job.bookingId === booking.id);
-      const ready = recipients.filter(job => job.status === 'ready');
-      const uncertain = recipients.some(job => job.status === 'sending' || job.status === 'unknown');
-      const card = node('article');
-      card.append(node('h3',booking.topic), node('p',dateLabel(booking.date) + ' · ' + (booking.names || []).join(', '),'muted'));
-      const recipientDetails = details(card, 'Presenter status (' + recipients.length + ')');
-      recipients.forEach(job => recipientDetails.append(node('p',(job.name ? job.name + ' · ' : '') + job.email + ': ' + (labels[job.status] || job.status))));
-      if (uncertain) card.append(node('p','Check the sent inbox for uncertain deliveries. Those recipients will not be emailed again from this button.','notice'));
-      if (!recipients.length) card.append(node('p','Sending is unavailable for this session. Refresh to check its status.','muted'));
-      if (ready.length) {
-        card.append(node('p',ready.length + ' presenter' + (ready.length === 1 ? '' : 's') + ' waiting for the form.','muted'));
-        if (dashboard.feedbackEnabled) control(card,'Send post-Wednesday form',() => sendForms(booking.id));
-      }
-      if (recipients.length && !ready.length && !uncertain) completed.push(card);
-      else $('delivery').append(card);
-    });
-    if (completed.length === dashboard.bookings.length) $('delivery').append(node('p','No forms need sending.','muted'));
-    if (completed.length) details($('delivery'),'Sent forms & completed reflections (' + completed.length + ')').append(...completed);
-  }
   async function queue() {
     const activeToken = token;
     let results;
-    try { results = await Promise.all([call('presentationReviewQueue',activeToken),call('feedbackDashboard',activeToken),call('feedbackDeliveryStatus',activeToken)]); }
+    try { results = await Promise.all([call('presentationReviewQueue',activeToken),call('feedbackDashboard',activeToken)]); }
     catch (error) { if (token !== activeToken) return; throw error; }
     if (!activeToken || token !== activeToken) return;
-    const [rows, dashboard, delivery] = results;
+    const [rows, dashboard] = results;
     const selectedBooking = $('booking').value;
     $('verification').hidden = true; $('moderation').hidden = false; $('owner-tools').open = true; $('booking').replaceChildren();
     const placeholder = node('option','Choose a completed presentation'); placeholder.value = ''; $('booking').append(placeholder);
     dashboard.bookings.forEach(b => { const o = node('option',dateLabel(b.date) + ' — ' + b.topic); o.value = b.id; $('booking').append(o); });
     if(dashboard.bookings.some(b=>b.id===selectedBooking))$('booking').value=selectedBooking;
-    deliveryPanel(dashboard,delivery);
     reviewPanel(rows);
     showTask();
   }
@@ -322,8 +266,8 @@
     if(token!==activeToken)return;
     requestId=crypto.randomUUID();$('owner-upload').reset();await queue();message('Slides uploaded privately. Review them before publishing.');
   });};
-  function resize(){if(embedId && window.top!==window)window.top.postMessage({type:'csw:resize',embedId,height:document.documentElement.scrollHeight},'*');}
-  if(live && google.script.url)google.script.url.getLocation(loc=>{embedId=loc.parameter.embedId||'';if(loc.parameter.manage==='1')$('owner-tools').open=true;resize();});
+  function resize(){if(embedId && window.top!==window)window.top.postMessage({type:'csw:resize',embedId,height:Math.ceil(document.body.getBoundingClientRect().height)+30},'*');}
+  if(live && google.script.url)google.script.url.getLocation(loc=>{embedId=loc.parameter.embedId||'';if(embedId)$('archive-title').hidden=true;if(loc.parameter.manage==='1')$('owner-tools').open=true;resize();});
   if(typeof ResizeObserver!=='undefined')new ResizeObserver(resize).observe(document.body);
   action(async () => {
     const saved = live && savedAuth();

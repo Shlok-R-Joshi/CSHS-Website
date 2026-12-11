@@ -48,13 +48,10 @@
 .signup-button[hidden], #csw-booking[hidden] { display: none; }
 .signup-help { font-size: 14px; color: #c3cede; margin-top: 12px; }
 .csw-app { margin: 24px 0; width: 100%; }
-.csw-app iframe { width: 100%; min-height: 640px; border: 1px solid #3c4b60; border-radius: 14px; background: #10151e; }
+.csw-app iframe { display: block; width: 100%; min-height: 220px; border: 1px solid #3c4b60; border-radius: 14px; background: #10151e; }
 .csw-app [hidden] { display: none !important; }
 .csw-app a { color: #accaff; }
 .csw-back { color: #accaff; }
-.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 18px; margin: 24px 0; }
-.steps > div { padding: 20px; background: #182231; border: 1px solid #3c4b60; border-radius: 12px; }
-.steps h2 { font-size: 18px; margin-bottom: 10px; }
 @keyframes logo-pulse {
   to {
     opacity: 0.35;

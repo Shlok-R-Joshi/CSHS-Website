@@ -138,14 +138,14 @@ test('survey emails require an owner click and reminder ticks never send them', 
   assert.equal((await post('/__mock/tick', {})).ok, true);
   assert.equal(surveys().length, 0, 'scheduled work cannot send a reflection email');
   const token = await login(IDENTITIES.copresenter);
-  assert.equal((await rpc('sendPresentationFeedback', token, start.ids.completed)).ok, false);
+  assert.equal((await rpc('organizerBookings', token, start.ids.completed)).ok, false);
   const owner = await login(IDENTITIES.owner);
   assert.equal((await call('feedbackDeliveryStatus', owner)).filter(row => row.bookingId === start.ids.completed && row.status === 'ready').length, 2);
   assert.equal(surveys().length, 0, 'owner sign-in and reading status cannot send');
-  assert.equal((await call('sendPresentationFeedback', owner, start.ids.completed)).sent, 2);
+  assert.equal((await call('organizerBookings', owner, start.ids.completed)).sent, 2);
   assert.deepEqual(surveys().map(m => m.to).sort(), [IDENTITIES.presenter, IDENTITIES.copresenter].sort());
-  assert.ok(surveys().every(m => m.body.includes('/html/csw-feedback.html?booking=' + start.ids.completed)));
-  assert.equal((await call('sendPresentationFeedback', owner, start.ids.completed)).sent, 0);
+  assert.ok(surveys().every(m => m.body.includes('/mock-app?view=feedback&booking=' + start.ids.completed)));
+  assert.equal((await call('organizerBookings', owner, start.ids.completed)).sent, 0);
   assert.equal((await post('/__mock/tick', {})).ok, true);
   assert.equal(surveys().length, 2, 'repeat clicks and scheduled work must not duplicate forms');
   const own = (await call('feedbackDashboard', token)).bookings;

@@ -30,9 +30,7 @@
   </head>
   <body>
     <main>
-      <h1>CS Wednesday reflection</h1>
-      <p>Thanks for presenting! Tell us how it went and share your slides for the CS Wednesday archive.</p>
-      <p class="hint">Your reflection stays private. Slides appear on the site only after the owner reviews and publishes them.</p>
+      <h1 id="reflection-title">CS Wednesday reflection</h1>
       <section class="card" id="verification" aria-labelledby="verify-heading">
         <h2 id="verify-heading">Verify your school email</h2>
         <p>Use the email listed for you on your approved presentation.</p>
@@ -58,13 +56,13 @@
         <button type="button" id="refresh">Refresh presentations</button>
         <button type="button" id="sign-out">Use another email</button>
       </section>
-      <p class="saved" id="already-saved" hidden>Your reflection has been saved. Thank you! Contact the organizer if you need to change it.</p>
+      <p class="saved" id="already-saved" hidden>Your reflection has been saved.</p>
       <section id="slide-status" class="card" hidden aria-labelledby="slides-heading">
         <h2 id="slides-heading">Your group's slides</h2>
         <div id="slides-list"></div>
         <form id="replacement-form">
           <label>Upload an updated slideshow <input id="replacement" type="file" accept=".pdf,.ppt,.pptx" required /></label>
-          <p class="hint">PDF, PPT, or PPTX, up to 10 MB. A new upload goes through owner review. It does not replace an already published deck automatically.</p>
+          <p class="hint">PDF, PPT, or PPTX, up to 10 MB.</p>
           <button id="replace-slides" type="submit">Submit updated slides</button>
         </form>
       </section>
@@ -94,7 +92,7 @@
         <p class="hint">Each presenter completes their own reflection. Only one person in your group needs to upload the shared slides.</p>
         <button id="submit" type="submit">Submit reflection and slides</button>
       </form>
-      <p class="hint">Need help or a correction? <a href="mailto:hcps-joshisr1@henricostudents.org">Email Shlok</a>.</p>
+      <p class="hint"><a href="mailto:hcps-joshisr1@henricostudents.org">hcps-joshisr1@henricostudents.org</a></p>
     </main>
     <script>
       (() => {
@@ -140,7 +138,7 @@
         }
         function resize() {
           if (embedId && window.top !== window)
-            window.top.postMessage({ type: 'csw:resize', embedId, height: Math.ceil(document.documentElement.scrollHeight) }, '*');
+            window.top.postMessage({ type: 'csw:resize', embedId, height: Math.ceil(document.body.getBoundingClientRect().height) + 30 }, '*');
         }
         function call(method, ...args) {
           return new Promise((resolve, reject) => {
@@ -210,7 +208,7 @@
             resetDrafts();
           }
           $('session').value = selectedId;
-          if (!selectedId) message('No completed approved presentations are listed for this email. The form opens after your session ends. If you presented with a group, ask the organizer to check your email on the booking.');
+          if (!selectedId) message('');
           else if (requestedBooking && selectedId !== requestedBooking) message('That presentation is not available for this email. Your available presentations are listed below.');
           else message('Choose your presentation and complete the reflection.');
           requestedBooking = '';
@@ -307,7 +305,7 @@
             if (token !== activeToken) return;
             if (!result || result.saved !== true) throw new Error('The upload could not be confirmed. Retry the same upload.');
             pendingSlides = null; $('replacement-form').reset();
-            await refreshAfterSave('Updated slides uploaded for owner review.');
+            await refreshAfterSave('Updated slides uploaded.');
           } catch (error) { if (token === activeToken) showError(error, '\nRetry to finish the same upload safely.'); }
           finally { busy = false; formEnabled(true); resize(); }
         });
@@ -338,7 +336,7 @@
             session().feedback = { submitted: true };
             pendingSubmission = null; showSession();
             await refreshAfterSave(uploadedSlides
-              ? 'Your reflection has been saved. Uploaded slides are awaiting owner review before appearing on the website.'
+              ? 'Your reflection has been saved. Slides uploaded.'
               : 'Your reflection has been saved. Thank you!');
             $('status').focus();
           } catch (error) {
@@ -350,6 +348,7 @@
         function locationReady(parameters) {
           requestedBooking = parameters.booking || '';
           embedId = parameters.embedId || '';
+          if (embedId) $('reflection-title').hidden = true;
           resize();
           const saved = window.google && google.script && google.script.run && savedAuth();
           if (saved) {

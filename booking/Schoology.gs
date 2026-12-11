@@ -21,7 +21,7 @@ function schoologyReminderAt_(now) {
     ' during A-lunch this Wednesday. This is a great opportunity to get CSHS points and learn something new! ' +
     'Stop by to see the presentation on "' + booking.topic + '!"';
   result.eligible = weekday === 1 && now.getTime() >= at_(today, '08:30').getTime() && now.getTime() < at_(today, '12:00').getTime();
-  result.reason = result.eligible ? 'Ready to request Shlok’s approval. Check Schoology for an existing post and show him this exact draft before posting.' :
-    'Preview only. Monday reminder preparation starts at 8:30 AM Eastern; posting always requires Shlok’s approval.';
+  result.reason = result.eligible ? 'Check for an existing Schoology post and get approval for this exact draft before posting.' :
+    'Preview only. Monday reminder preparation starts at 8:30 AM Eastern; posting always requires approval.';
   return result;
 }

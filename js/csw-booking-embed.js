@@ -21,9 +21,7 @@
       : calendarView
         ? '../booking/Calendar.html'
         : '../booking/Widget.html') + query;
-  const fallback = document.getElementById('csw-open-form');
-  fallback.href = live || mock ? config.webAppUrl + (calendarView ? '?view=calendar' : '') : frame.src;
-  fallback.textContent = calendarView ? 'Open calendar in a new tab' : 'Open signup in a new tab';
+  const help = document.getElementById('calendar-help');
   const notice = document.getElementById('csw-setup-notice');
   let connected = false;
   if (!live) notice.textContent = 'Local preview — reservations are not saved.';
@@ -33,7 +31,8 @@
         frame.hidden = true;
         notice.hidden = false;
         notice.textContent =
-          'Open the calendar below to sign in with your HCPS school account. Then refresh this page.';
+          'Sign in to your HCPS school account and refresh this page.';
+        if (help) help.hidden = false;
       }, 10000)
     : null;
   window.addEventListener('message', (event) => {
@@ -63,6 +62,7 @@
       frame.hidden = false;
       clearTimeout(connectionTimer);
       if (live) notice.hidden = true;
+      if (help) help.hidden = true;
     }
   });
   if (date)

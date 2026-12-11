@@ -125,7 +125,7 @@ function tutoringNote_(r, action) {
     r,
     "organizer-" + r.revision,
     organizerEmail_(),
-    "Shlok",
+    "CS Tutoring",
     action,
     r.name +
       " (" +
@@ -134,9 +134,7 @@ function tutoringNote_(r, action) {
       (r.course || r.courses.join(", ")) +
       (r.kind === "request" ? "\n" + (r.date ? "Session date: " + r.date : "Preferred dates: " + tutoringRequestedDates_(r).join(", ")) : "") +
       "\n\nOpen the tutoring dashboard: " +
-      (typeof ScriptApp !== "undefined" && ScriptApp.getService
-        ? ScriptApp.getService().getUrl() + "?view=tutoring"
-        : config_().siteUrl.replace(/\/html\/.*$/, "") + "/html/tutoring.html"),
+      config_().siteUrl.replace(/\/html\/.*$/, "") + "/html/tutoring.html",
   );
 }
 function tutoringSubmit(input) {
@@ -644,7 +642,7 @@ function tutoringDeliver_(r) {
             : "") +
           "\n\nChanges or cancellation: email " +
           organizerEmail_() +
-          ".\n\nBest regards,\nShlok Joshi",
+          ".\n\nBest regards,\nCSHS",
       });
       job.status = "sent";
     } catch (e) {

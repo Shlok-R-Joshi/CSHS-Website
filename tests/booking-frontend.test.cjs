@@ -463,6 +463,23 @@ test('dashboard filters use the loaded list; details and history start collapsed
   assert.equal(history.children.length, children);
 });
 
+test('one owner click sends a completed booking form without reopening or resending', async () => {
+  const completed = { ...reservation, date: '2026-09-23', feedback: { ready: 2 } };
+  const responses = { verifyCode: [{ token: 'owner', organizer: true }],
+    organizerBookings: [[completed], { ready: true }, { sent: 2, alreadySent: 0, submitted: 0, uncertain: 0, pending: 0 }] };
+  const h = app(responses);
+  await pause(); await h.click('verify');
+  const history = h.get('organizer-bookings').children.find(el => el.className === 'organizer-history');
+  history.open = true; history.fire('toggle');
+  const send = rowButton(h, 'organizer-bookings', 'Send post-Wednesday form');
+  assert(send && !send.hidden);
+  assert.deepEqual(h.calls.filter(c => c.name === 'organizerBookings').map(c => c.args), [['owner'], ['owner', null]]);
+  send.fire('click'); send.fire('click'); await pause();
+  assert.deepEqual(h.calls.filter(c => c.name === 'organizerBookings').map(c => c.args), [['owner'], ['owner', null], ['owner', completed.id]]);
+  assert.equal(send.hidden, true);
+  assert(descendants(history).some(el => el.textContent === 'Reflection: 2 emailed'));
+});
+
 test('compact organizer summaries keep all presenters and delivery warnings visible', async () => {
   const h = app({
     verifyCode: [{ token: 'owner', organizer: true }],
